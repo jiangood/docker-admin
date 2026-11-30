@@ -669,6 +669,7 @@ export default class extends React.Component {
             size='small'
             rowKey='id'
             pagination={false}
+            scroll={{x: 'max-content'}}
             dataSource={versions}
             columns={[
               {title: 'tag', dataIndex: 'tag'},
