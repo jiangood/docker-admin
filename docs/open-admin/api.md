@@ -65,7 +65,7 @@ public AjaxResult update(@RequestBody Customer input,
 - 每条日志同时记录 IP 与浏览器指纹：前端 `HttpClient` 自动附加请求头 `X-Browser-Fingerprint`（值为浏览器本地缓存的设备特征哈希），日志页可按完整指纹或备注名筛选；指纹可被伪造，仅作辅助排查，不能作为安全凭证
 - 日志页可直接给指纹加备注（备注名 + 说明，如「张三的办公电脑-Chrome」），备注按指纹保存在 `sys_browser_fingerprint` 表，跨日志复用；只有**主动标注**过的指纹才会进入该表，未标注的指纹只存在于操作日志中，不会自动入库
 - 备注编辑/取消标记需要 `sys-log:write` 权限；在日志页点击指纹即可标记，已有标记时弹窗左下角提供「取消标记」，备注名和说明都留空保存也等同于取消标记
-- 登录/登出由框架手动写入（登录时尚未认证、登出时上下文已清空，切面拿不到操作者）：操作名为「认证-登录」「认证-登录失败」「认证-登出」，失败登录会记录原因（如「账号或密码错误」「账户已被锁定」），不记录请求参数，避免密码进入日志
+- 登录/登出由框架手动写入（登录时尚未认证、登出时上下文已清空，切面拿不到操作者）：操作名为「认证-登录」「认证-登录失败」「认证-登出」「认证-登录页清理会话」，失败登录会记录原因（如「账号或密码错误」「账户已被锁定」），不记录请求参数，避免密码进入日志
 
 ### 工具类
 
@@ -249,6 +249,25 @@ mailService.sendAsync(MailMessage.builder()
 - 不允许强制下线当前登录会话；会话被踢后记录立即从列表移除，对方会话在下一次请求时失效。
 - 并发登录被顶下线的旧会话、以及空闲超时的会话，会在下次查询列表时自动清理，不会长期残留。
 
+### 登录页自助清理会话
+
+当 `sys.maximum-sessions` 超限且 `sys.max-sessions-prevents-login=true` 时，`POST admin/auth/login` 在密码验证通过后会返回失败响应：
+
+- `code`：`10005`（认证业务码，非 HTTP 状态码）
+- `data`：短时清理票据，固定 5 分钟有效
+- `message`：并发超限提示文案
+
+前端据此打开「清理登录设备」弹窗；票据只能查询/下线该账号自己的会话，不能用于登录，也不能访问其它接口。票据绑定发起登录的客户端（IP + User-Agent），登录成功后立即作废该账号所有未使用票据。
+
+| 端点 | HTTP | 权限 | 说明 |
+|------|------|------|------|
+| `admin/auth/login-sessions` | POST | 清理票据 | 请求体 `{ticket}`；返回该账号活动会话，按登录时间倒序 |
+| `admin/auth/login-sessions/kick` | POST | 清理票据 | 请求体 `{ticket, id}`；只允许下线票据所属账号的会话 |
+
+字段：`id`（随机标识，非 sessionId）/ `ip` / `innerIp` / `userAgent` / `loginTime` / `lastActiveTime`。清理操作会写入「认证-登录页清理会话」操作日志，不记录票据。
+
+> 票据与在线会话记录一样保存在当前节点内存，**仅单实例部署准确**；多实例部署需要 Spring Session / Redis 等共享方案，否则清理请求必须落到签发票据的节点。
+
 ### 个人中心
 
 个人中心「登录设备」只查询当前登录账号自己的会话，普通用户无需 `sys-online:*` 权限。
@@ -269,7 +288,7 @@ mailService.sendAsync(MailMessage.builder()
 
 说明：
 
-- 是否会出现多处登录取决于 `sys.maximum-sessions`：默认 `1`，配合 `sys.max-sessions-prevents-login`（默认 `true`）时新登录会被拒绝、旧会话继续有效；将该开关设为 `false` 则改为踢掉旧会话。调大后多个会话并存，个人中心在会话数大于 1 时显示提示。
+- 是否会出现多处登录取决于 `sys.maximum-sessions`：默认 `5`，配合 `sys.max-sessions-prevents-login`（默认 `true`）时超出上限的新登录会被拒绝、旧会话继续有效；将该开关设为 `false` 则改为踢掉旧会话。调大后多个会话并存，个人中心在会话数大于 1 时显示提示。
 - 服务端会校验会话归属，只能下线自己的会话，也允许用户自助下线自己的其他设备。
 - 在线记录保存在内存，**仅单实例部署准确**（同「在线用户」）；应用重启后随用户请求自动恢复登记。
 
@@ -675,7 +694,7 @@ location /file/public/ {
 
 `EventBus.on` / `once` 返回取消订阅函数；`on` 支持传 `ctx`（this）。`PageUtils.open(path)` 用于跳转到页面，`PageUtils.currentTitle()` 返回当前页面标题（不含系统标题，未设置时返回 `undefined`）；页面标题请由目标页面通过 `pageMeta.title` 提供。`PageUtils.open(path, label)` 的 `label` 参数与 URL 中的 `_label` 已弃用且不再生效，传入时控制台会输出一次弃用提示。登录相关跳转请使用 `LOGIN_PATH`（`/login`）。
 
-框架内置事件：登录失效时 `HttpClient` 广播 `loginExpired`（载荷 `{message, reason}`，`reason` 为 `CONCURRENT_LOGIN` 表示同一账号并发登录被顶下线），`Layouts` 已内置监听并弹出提示，业务无需处理；提示文案由 `sys.login-expired-message` / `sys.concurrent-login-message` 配置（见 [config.md](config.md)）。
+框架内置事件：登录失效时 `HttpClient` 广播 `loginExpired`（载荷 `{message}`，即后端 401 响应体里的提示文案），`Layouts` 已内置监听并弹出提示，业务无需处理；并发被顶下线的文案由 `sys.concurrent-login-message` 配置，其余 401 使用固定文案「登录已过期，请重新登录」（见 [config.md](config.md)）。
 
 ### 路由
 
