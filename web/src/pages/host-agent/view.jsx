@@ -83,8 +83,7 @@ export default class extends React.Component {
             <HostAgentTab hostId={config.hostId} host={host}
                           defaultTag={config.imageTag}
                           defaultRoot={config.fileRoot}
-                          onConfigChange={this.reloadConfig}
-                          height='calc(100vh - 200px)'/>
+                          onConfigChange={this.reloadConfig}/>
         </Page>
     }
 

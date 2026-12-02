@@ -27,6 +27,7 @@ import {history} from "@jiangood/open-admin";
 import {HttpClient, Page, PageUtils} from "@jiangood/open-admin";
 import PublishForm from "./PublishForm";
 import ContainerLogs from "../../components/container/ContainerLogs";
+import FillLayout from "../../components/FillLayout";
 import DeployLogList from "./DeployLogList";
 import LinkButton from "../../components/LinkButton";
 import {stateColor, stateLabel} from "../../components/container/utils";
@@ -446,11 +447,13 @@ export default class extends React.Component {
                 key: 'containerLog',
                 label: '容器日志',
                 children: container && container.id
-                    ? <ContainerLogs key={'containerLog-' + tabTokens.containerLog}
-                                     url={`/admin/ws/log/${app.id}`}
-                                     downloadUrl={`/admin/app/containerLogDownload?id=${encodeURIComponent(app.id)}`}
-                                     logsUrl={`/admin/app/containerLogs?id=${encodeURIComponent(app.id)}`}
-                                     height={520}/>
+                    ? <FillLayout>
+                        {({height}) => <ContainerLogs key={'containerLog-' + tabTokens.containerLog}
+                                                      url={`/admin/ws/log/${app.id}`}
+                                                      downloadUrl={`/admin/app/containerLogDownload?id=${encodeURIComponent(app.id)}`}
+                                                      logsUrl={`/admin/app/containerLogs?id=${encodeURIComponent(app.id)}`}
+                                                      height={height}/>}
+                    </FillLayout>
                     : <Alert type='info' showIcon title='容器未部署'/>
             },
             {

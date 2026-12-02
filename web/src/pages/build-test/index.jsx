@@ -9,9 +9,22 @@ import {
 } from '@ant-design/icons'
 import {getToken, HttpClient, Page, Perm, PermUtils} from '@jiangood/open-admin'
 import CodeMirrorEditor from '../../components/CodeMirrorEditor'
+import FillLayout from '../../components/FillLayout'
 import FieldGitRepository from '../../components/FieldGitRepository'
 import LogView from '../../components/LogView'
 import {normalizeRelativePath} from '../../buildPath'
+
+/**
+ * Dockerfile 编辑器：直接放在 {@code Form.Item} 里，负责把表单注入的 value / onChange 转发给 CodeMirrorEditor，
+ * 外层 FillLayout 只负责占满首屏剩余高度（高度来自布局测量，首帧是保底值、量完会变）。
+ */
+function DockerfileEditor({value, onChange}) {
+    return <FillLayout minHeight={480}>
+        {({height}) => <CodeMirrorEditor mode='dockerfile' height={height}
+                                         value={value} onChange={onChange}
+                                         placeholder={'FROM alpine:3.20\nRUN echo hello'}/>}
+    </FillLayout>
+}
 
 /**
  * 构建测试：以 Git 仓库为上下文，用粘贴的 Dockerfile 覆盖后，在默认构建节点本地构建镜像（不推送）。
@@ -192,8 +205,6 @@ export default class extends React.Component {
 
     render() {
         const {logId, logVisible, submitting, reading, writeOpen, writing, runningLogId, cancelling, registryOptions, hostOptions} = this.state
-        // 编辑器尽量占满首屏，把空间留给 Dockerfile 编写
-        const editorHeight = Math.max(480, (typeof window === 'undefined' ? 800 : window.innerHeight) - 280)
 
         return <Page padding>
             <Form ref={this.formRef} layout='vertical' preserve={false} onFinish={this.onFinish}>
@@ -212,8 +223,7 @@ export default class extends React.Component {
                               }>
                             <Form.Item name='dockerfileText' style={{marginBottom: 0}}
                                        rules={[{required: true, message: '请粘贴 Dockerfile 内容'}]}>
-                                <CodeMirrorEditor mode='dockerfile' height={editorHeight}
-                                                  placeholder={'FROM alpine:3.20\nRUN echo hello'}/>
+                                <DockerfileEditor/>
                             </Form.Item>
                         </Card>
                     </Col>

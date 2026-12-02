@@ -48,8 +48,15 @@ class CodeMirrorEditor extends React.Component {
     }
 
     componentDidUpdate(prevProps) {
+        if (!this.editor) {
+            return;
+        }
+        // 高度可能来自布局测量（FillLayout）：首帧用保底值，量完会变，需要跟着调整
+        if (this.props.height !== prevProps.height) {
+            this.editor.setSize(null, this.props.height || 300);
+        }
         const {value} = this.props;
-        if (!this.editor || value === prevProps.value) {
+        if (value === prevProps.value) {
             return;
         }
         const next = value ?? '';

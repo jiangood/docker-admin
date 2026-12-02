@@ -1,6 +1,7 @@
 import React from 'react'
 import {Drawer} from 'antd'
 import LogView from './LogView'
+import FillLayout from './FillLayout'
 
 /**
  * 统一任务日志抽屉：支持 ws/http 传输。
@@ -11,19 +12,19 @@ export default class extends React.Component {
 
     render() {
         const {open, logId, title, onClose, onEnd, width, transport = 'ws', wsUrl} = this.props
-        const bodyHeight = typeof window !== 'undefined' ? window.innerHeight - 55 : 600
-        const logHeight = bodyHeight - 24
         const url = wsUrl || (logId ? '/admin/ws/task-log/' + logId : null)
         return <Drawer title={title || '任务日志'} size={width || 860} open={open}
                        mask={{closable: false}}
                        onClose={onClose}
-                       styles={{body: {padding: 12, height: bodyHeight, overflow: 'hidden'}}}>
+                       styles={{body: {padding: 12}}}>
             {open && logId && url
-                ? <LogView key={logId}
-                           url={url}
-                           websocket={true}
-                           height={logHeight}
-                           onClose={onEnd}/>
+                ? <FillLayout>
+                    {({height}) => <LogView key={logId}
+                                            url={url}
+                                            websocket={true}
+                                            height={height}
+                                            onClose={onEnd}/>}
+                </FillLayout>
                 : null}
         </Drawer>
     }

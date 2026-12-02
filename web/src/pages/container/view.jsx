@@ -9,21 +9,12 @@ import ContainerStats from '../../components/container/ContainerStats'
 import ContainerFiles from '../../components/container/ContainerFiles'
 import ContainerConsole from '../../components/container/ContainerConsole'
 import ConvertToAppModal from '../../components/ConvertToAppModal'
+import FillLayout from '../../components/FillLayout'
 import {formatRunningDuration, formatTime, isRunningState, stateColor, stateLabel, wsContainerLogPath} from '../../components/container/utils'
 
 export const pageMeta = {
     title: '容器详情',
 }
-
-/** 页签内容区最小高度：窗口很矮时也不至于只剩一条缝 */
-const MIN_PANE_HEIGHT = 360
-
-/**
- * 还没拿到 DOM 时的兜底估算：视口里不属于页签内容的固定部分
- * （后台页签条、页面内边距、基本信息卡、页签卡的内边距与页签条）。
- * 正常渲染后会按实际布局测量（见 measurePaneHeight），这里只保证首屏不至于太离谱。
- */
-const FALLBACK_CHROME = 350
 
 /**
  * 容器详情页（独立页面，替代原来的容器弹窗）。
@@ -43,7 +34,6 @@ export default class extends React.Component {
         detail: null,
         error: null,
         activeKey: 'logs',
-        paneHeight: MIN_PANE_HEIGHT,
 
         // 删除确认弹窗：运行中的容器必须显式勾选「强制删除」（Docker 拒绝普通删除）
         removeOpen: false,
@@ -59,56 +49,8 @@ export default class extends React.Component {
         convertOpen: false,
     }
 
-    /** 页签卡片的 DOM 引用：按真实布局计算页签内容区高度 */
-    cardRef = React.createRef()
-
     componentDidMount() {
-        this.setState({paneHeight: this.measurePaneHeight()})
-        window.addEventListener('resize', this.handleResize)
         this.load()
-    }
-
-    componentDidUpdate(prevProps, prevState) {
-        // 容器信息变化会改变上方基本信息卡的高度（状态、长名字、页签条换行），需要重新量一次；
-        // 其余渲染（弹窗开关、按钮 loading）不影响页签区域，不必反复测量。
-        if (prevState.detail !== this.state.detail) {
-            this.handleResize()
-        }
-    }
-
-    componentWillUnmount() {
-        window.removeEventListener('resize', this.handleResize)
-    }
-
-    /**
-     * 页签内容区高度：从页签内容真正的起点量到滚动容器底部（{@code .oa-page}），
-     * 让日志 / 终端 / 监控正好填满页面，既不留大片空白，也不会把页面撑出滚动条。
-     * 拿不到 DOM（首屏、异常）时退回按视口估算。
-     */
-    measurePaneHeight = () => {
-        const card = this.cardRef.current
-        const page = card && card.closest('.oa-page')
-        // antd 6（@rc-component/tabs）里页签内容容器叫 body-holder，旧版叫 content-holder
-        const holder = card && card.querySelector('.ant-tabs-body-holder, .ant-tabs-content-holder')
-        if (!card || !page || !holder || !(page.clientHeight > 0)) {
-            return Math.max(MIN_PANE_HEIGHT, (window.innerHeight || 0) - FALLBACK_CHROME)
-        }
-        const pageRect = page.getBoundingClientRect()
-        // 内容起点在滚动容器内容坐标里的位置：加上当前滚动量，滚动前后量出来的值一致
-        const contentTop = holder.getBoundingClientRect().top - pageRect.top + (page.scrollTop || 0)
-        const body = card.querySelector('.ant-card-body')
-        const bodyPaddingBottom = body ? parseFloat(window.getComputedStyle(body).paddingBottom) || 0 : 0
-        const cardBorderBottom = parseFloat(window.getComputedStyle(card).borderBottomWidth) || 0
-        const pagePaddingBottom = parseFloat(window.getComputedStyle(page).paddingBottom) || 0
-        const available = page.clientHeight - contentTop - bodyPaddingBottom - cardBorderBottom - pagePaddingBottom
-        return Math.max(MIN_PANE_HEIGHT, Math.floor(available))
-    }
-
-    handleResize = () => {
-        const paneHeight = this.measurePaneHeight()
-        if (Math.abs(paneHeight - this.state.paneHeight) > 1) {
-            this.setState({paneHeight})
-        }
     }
 
     /** 读取容器 inspect：应用维度走 admin/app/containerDetail（带组织数据权限），主机维度走主机 + 容器 */
@@ -186,7 +128,7 @@ export default class extends React.Component {
     }
 
     render() {
-        const {loading, detail, error, activeKey, paneHeight,
+        const {loading, detail, error, activeKey,
             removeOpen, removeForce, removing, removeError, actionLoading} = this.state
         const {hostId, containerId, appId} = this.state.params
 
@@ -271,52 +213,58 @@ export default class extends React.Component {
             {
                 key: 'logs',
                 label: '日志',
-                children: <ContainerLogs url={logUrl} downloadUrl={logDownloadUrl} logsUrl={logsUrl}
-                                         height={paneHeight}/>
+                children: <FillLayout>
+                    {({height}) => <ContainerLogs url={logUrl} downloadUrl={logDownloadUrl} logsUrl={logsUrl}
+                                                 height={height}/>}
+                </FillLayout>
             },
             {
                 key: 'stats',
                 label: '监控',
                 // 只采当前容器的 docker stats；已停止的容器没有用量，组件内部会提示
-                children: <ContainerStats hostId={hostId} containerId={targetId}
-                                          running={running} height={paneHeight}/>
+                children: <FillLayout>
+                    {({height}) => <ContainerStats hostId={hostId} containerId={targetId}
+                                                   running={running} height={height}/>}
+                </FillLayout>
             },
             {
                 key: 'files',
                 label: '文件',
                 // 内容比一屏短时撑满页签区域（不留空白），长时跟随内容自然增长、由页面统一滚动，
                 // 不再套一层固定高度的内滚动
-                children: <div style={{minHeight: paneHeight}}>
+                children: <FillLayout>
                     {!hostId && !appId
                         ? <Alert type='warning' showIcon title='缺少主机信息，无法浏览文件'/>
                         : running
                             ? <ContainerFiles hostId={hostId} containerId={targetId}/>
                             : <Alert type='warning' showIcon title='容器未运行，无法浏览文件'/>}
-                </div>
+                </FillLayout>
             },
             {
                 key: 'console',
                 label: '终端',
-                children: !hostId && !appId
-                    ? <Alert type='warning' showIcon title='缺少主机信息，无法打开终端'/>
-                    : <ContainerConsole hostId={hostId} containerId={targetId} running={running}
-                                            height={paneHeight}/>,
+                children: <FillLayout>
+                    {({height}) => !hostId && !appId
+                        ? <Alert type='warning' showIcon title='缺少主机信息，无法打开终端'/>
+                        : <ContainerConsole hostId={hostId} containerId={targetId} running={running}
+                                            height={height}/>}
+                </FillLayout>
             },
             {
                 key: 'info',
                 label: '详情',
                 // 长路径 / 长 ID 强制换行，避免表格撑宽内容区出现横向滚动条；
                 // 内容比一屏短时撑满页签区域，长时由页面统一滚动，不再套一层内滚动
-                children: <div className='container-detail-pane' style={{minHeight: paneHeight}}>
+                children: <FillLayout className='container-detail-pane'>
                     <ContainerInfo detail={detail}/>
                     <ContainerConfig detail={detail}/>
-                </div>
+                </FillLayout>
             },
         ]
 
         return <Page padding>
             {header}
-            <Card size='small' ref={this.cardRef} styles={{body: {padding: 12}}}>
+            <Card size='small' styles={{body: {padding: 12}}}>
                 <Tabs destroyOnHidden activeKey={activeKey} items={items}
                       onChange={key => this.setState({activeKey: key})}/>
             </Card>

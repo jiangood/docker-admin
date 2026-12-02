@@ -6,6 +6,7 @@ import AgentCommands from './AgentCommands'
 import AgentUpload from './AgentUpload'
 import HostAgentAlert from './HostAgentAlert'
 import HostCli from './HostCli'
+import FillLayout from '../FillLayout'
 
 /**
  * 主机 Agent 面板：整块用 Card 承载，标题是「主机名 · Agent」，
@@ -97,7 +98,6 @@ export default class extends React.Component {
         const {hostId, host} = this.props
         const {status} = this.state
         const canCli = this.canCli()
-        const height = this.props.height || 680
 
         if (!canCli) {
             return <Card title={this.renderTitle(host)}>
@@ -137,7 +137,10 @@ export default class extends React.Component {
                 </Tooltip>}
         </Space>
 
-        const body = <HostCli ref={this.cli} hostId={hostId} status={status} height={height}/>
+        // 终端自己占满卡片正文的剩余高度：上方的状态提示、卡片标题都算在剩余空间之外
+        const body = <FillLayout minHeight={520}>
+            {({height}) => <HostCli ref={this.cli} hostId={hostId} status={status} height={height}/>}
+        </FillLayout>
 
         return <HostAgentAlert hostId={hostId} onChange={this.onAgentChange}
                                defaultTag={this.props.defaultTag}

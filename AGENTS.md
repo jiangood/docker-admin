@@ -228,9 +228,8 @@ git tag vx.y.z && git push && git push origin vx.y.z
   或 `appId`（应用维度，走 `admin/app/containerDetail` 与 `/admin/ws/log/{appId}`），
   页签默认停在日志。页面上方是基本信息与启动 / 停止 / 重启 / 删除，
   下方是横向页签（日志 / 监控 / 文件 / 终端 / 详情）；主机详情的容器列表、监控表跳到这里（应用详情「容器日志」只保留日志，不再提供跳转入口）。
-  页签内容区高度按真实布局测量（`view.jsx` 的 `measurePaneHeight`：页签内容起点到 `.oa-page` 底部），
-  日志 / 终端 / 监控用它铺满可视区，不再是「视口减固定值」的估算（那样会留大片空白，或把页面撑出滚动条）；
-  文件与详情内容长度不定，只给 `minHeight`（短时撑满区域、长时跟随内容让页面统一滚动），页签内不再套一层滚动条。
+  页签内容区统一用公共组件 `FillLayout`（`web/src/components/FillLayout.jsx`）占满剩余区域：
+  日志 / 监控 / 终端用渲染函数拿 `height`，文件与详情用普通子节点（内容短时撑满、长时由页面统一滚动）；
   「监控」页签只采当前容器，等价于 `docker stats <容器>`：前端 `web/src/components/container/ContainerStats.jsx`
   每 5 秒调 `admin/container/stats`（`HostUsageService#containerUsage`，与主机监控同一套 stats 换算口径，
   单次请求现采 `stream=0`、不缓存不落库），页面不可见时暂停轮询；容器未运行时直接提示无用量，
@@ -433,6 +432,14 @@ git tag vx.y.z && git push && git push origin vx.y.z
   附件超过 20 MB 仍会尝试发送，但正文与日志会提示可能被邮件服务商拒收。
   本地目录目前不做自动清理，需要时人工删除旧文件。
 - **前端**是 `@jiangood/open-admin` 之上的薄层，页面在 `web/src/pages/`，构建配置 `web/vite.config.js`。
+- **占满剩余区域一律用 `FillLayout`**（`web/src/components/FillLayout.jsx`），
+  **不要再写** `window.innerHeight - N`、`calc(100vh - Npx)` 或写死高度——这些估算遇到头部卡片换行、
+  页签条换行、字号 / 主题变化就会算错，表现为底部留大片空白或页面滚动条 + 内层滚动条。
+  组件宽度默认 `100%`，高度由「自身顶部到最近可滚动祖先（`.oa-page` / `ant-drawer-body`）底部」实时测量
+  （`ResizeObserver` + `window.resize`，差值 >1px 才更新；未激活的页签 / 收起抽屉不测量）。
+  需要像素尺寸的子组件用渲染函数 `{({height, width}) => ...}`（LogView / xterm / CodeMirror 等），
+  内容不定长的直接放普通子节点（短则撑满、长则自然增高由页面滚动）；一个页面 / 页签只放一个。
+  上游 open-admin 提供同名组件后可删除本地文件并改 import（文件头有 TODO）。
 - **JSON 里的包装类型 `Long` 是字符串**（open-admin 的 `@JacksonComponent LongToStringSerializer`，
   防 JS 丢精度；`long` / `Integer` / `Double` 仍是数字）。前端做加减乘除前必须 `Number()`
   （统一走 `web/src/components/container/utils.js` 的 `toNumber`），
