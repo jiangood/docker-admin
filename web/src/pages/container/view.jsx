@@ -47,6 +47,8 @@ export default class extends React.Component {
         removeOpen: false,
         removeForce: false,
         removing: false,
+        // 删除失败时留在弹窗里展示原因，方便用户处理后重试
+        removeError: null,
 
         // 容器操作按钮的 loading 状态：'start' / 'stop' / 'restart' / null
         actionLoading: null,
@@ -94,8 +96,8 @@ export default class extends React.Component {
     }
 
     /**
-     * 容器操作：启动 / 停止 / 重启 / 删除。
-     * 删除走 confirmRemove（需要「强制删除」勾选），不从这里直接调用。
+     * 容器操作：启动 / 停止 / 重启。
+     * 删除走 confirmRemove（需要「强制删除」勾选，且要等待接口返回删除结果），不从这里直接调用。
      */
     action = (name, extra) => {
         const {hostId, containerId} = this.state.params
@@ -103,9 +105,7 @@ export default class extends React.Component {
         return HttpClient.post(`admin/container/${name}`, null,
             {...extra, hostId, containerId: targetId}).then(rs => {
             message.success(rs.message || '操作成功')
-            if (name !== 'remove') {
-                setTimeout(this.load, 600)
-            }
+            setTimeout(this.load, 600)
         })
     }
 
@@ -122,31 +122,38 @@ export default class extends React.Component {
     }
 
     openRemoveModal = () => {
-        this.setState({removeOpen: true, removeForce: false, removing: false})
+        this.setState({removeOpen: true, removeForce: false, removing: false, removeError: null})
     }
 
     closeRemoveModal = () => {
-        this.setState({removeOpen: false, removeForce: false, removing: false})
+        this.setState({removeOpen: false, removeForce: false, removing: false, removeError: null})
     }
 
     /**
-     * 确认删除：运行中的容器必须勾选「强制删除」，否则 Docker 会直接拒绝；
-     * 成功后关闭本页签回到来源页面，失败时保留弹窗方便重试（错误提示由 HttpClient 弹出）。
+     * 确认删除：运行中的容器必须勾选「强制删除」，否则 Docker 会直接拒绝。
+     * <p>
+     * 删除是同步的：弹窗保持打开并显示「正在删除」，等后端确认容器已经删掉（docker rm 返回）
+     * 后再提示结果并关闭本页签；失败时留在弹窗里显示原因，方便用户处理后重试。
      */
     confirmRemove = () => {
-        const {detail, removeForce} = this.state
+        const {detail, removeForce, params} = this.state
         const force = detail && isRunningState(detail.state) ? removeForce : false
-        this.setState({removing: true})
-        this.action('remove', {force})
-            .then(() => PageUtils.closeCurrent())
-            .catch(() => {
+        const targetId = (detail && detail.id) || params.containerId
+        this.setState({removing: true, removeError: null})
+        // 失败原因在弹窗里内联展示（不再额外弹全局错误提示），方便对照重试
+        HttpClient.post('admin/container/remove', null,
+            {hostId: params.hostId, containerId: targetId, force}, {autoShowErrorMessage: false})
+            .then(rs => {
+                this.setState({removing: false})
+                message.success(rs.message || '容器已删除')
+                PageUtils.closeCurrent()
             })
-            .finally(() => this.setState({removing: false}))
+            .catch(e => this.setState({removing: false, removeError: e.message || '删除失败'}))
     }
 
     render() {
         const {loading, detail, error, activeKey, paneHeight,
-            removeOpen, removeForce, removing, actionLoading} = this.state
+            removeOpen, removeForce, removing, removeError, actionLoading} = this.state
         const {hostId, containerId, appId} = this.state.params
 
         if (!containerId && !appId) {
@@ -270,12 +277,18 @@ export default class extends React.Component {
                       onChange={key => this.setState({activeKey: key})}/>
             </Card>
 
-            {/* 删除确认：运行中的容器必须显式勾选「强制删除」，否则 Docker 会拒绝普通删除 */}
+            {/* 删除确认：运行中的容器必须显式勾选「强制删除」，否则 Docker 会拒绝普通删除。
+                删除期间弹窗不可关闭（关闭后请求仍在跑，容易让人以为已经取消），
+                等接口返回后提示结果：成功关闭页签，失败留下原因方便重试。 */}
             <Modal title='删除容器'
                    open={removeOpen}
-                   okText='删除'
+                   okText={removing ? '删除中…' : '删除'}
                    cancelText='取消'
                    okButtonProps={{danger: true, loading: removing, disabled: removeRunning && !removeForce}}
+                   cancelButtonProps={{disabled: removing}}
+                   closable={!removing}
+                   keyboard={!removing}
+                   maskClosable={false}
                    onOk={this.confirmRemove}
                    onCancel={this.closeRemoveModal}
                    destroyOnHidden
@@ -287,11 +300,20 @@ export default class extends React.Component {
                     <Alert className='mt-3' type='warning' showIcon
                            title='容器正在运行，普通删除会被 Docker 拒绝'
                            description='勾选下方「强制删除」后平台会先停止（kill）容器再删除；也可以先在「详情」页签点「停止」，等状态变成已退出后再删除。'/>
-                    <Checkbox className='mt-3' checked={removeForce}
+                    <Checkbox className='mt-3' checked={removeForce} disabled={removing}
                               onChange={e => this.setState({removeForce: e.target.checked})}>
                         强制删除（停止并删除运行中的容器）
                     </Checkbox>
                 </>}
+                {removing &&
+                    <div className='mt-3' style={{display: 'flex', alignItems: 'center', gap: 8}}>
+                        <Spin size='small'/>
+                        <Typography.Text type='secondary'>
+                            正在删除容器，删除完成前请勿关闭页面…
+                        </Typography.Text>
+                    </div>}
+                {removeError && !removing &&
+                    <Alert className='mt-3' type='error' showIcon title='删除失败' description={removeError}/>}
             </Modal>
 
             <ConvertToAppModal open={this.state.convertOpen}

@@ -290,8 +290,9 @@ public class ContainerController {
     @HasPermission("container:operate")
     @RequestMapping("remove")
     public AjaxResult remove(String hostId, String containerId, Boolean force) {
+        // 删除是同步的：docker rm 返回时容器已经不存在，前端等这个接口返回后再提示结果
         containerService.remove(requireHost(hostId), containerId, force == null || force);
-        return AjaxResult.ok().msg("删除指令已发送");
+        return AjaxResult.ok().msg("容器已删除");
     }
 
     /**
