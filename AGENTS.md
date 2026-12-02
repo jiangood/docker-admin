@@ -228,7 +228,7 @@ git tag vx.y.z && git push && git push origin vx.y.z
   或 `appId`（应用维度，走 `admin/app/containerDetail` 与 `/admin/ws/log/{appId}`），
   页签默认停在日志。页面上方是基本信息与启动 / 停止 / 重启 / 删除，
   下方是横向页签（日志 / 监控 / 文件 / 终端 / 详情）；主机详情的容器列表、监控表跳到这里（应用详情「容器日志」只保留日志，不再提供跳转入口）。
-  页签内容区统一用公共组件 `FillLayout`（`web/src/components/FillLayout.jsx`）占满剩余区域：
+  页签内容区统一用公共组件 `FillSpace`（`web/src/components/FillSpace.jsx`）占满剩余区域：
   日志 / 监控 / 终端用渲染函数拿 `height`，文件与详情用普通子节点（内容短时撑满、长时由页面统一滚动）；
   「监控」页签只采当前容器，等价于 `docker stats <容器>`：前端 `web/src/components/container/ContainerStats.jsx`
   每 5 秒调 `admin/container/stats`（`HostUsageService#containerUsage`，与主机监控同一套 stats 换算口径，
@@ -432,7 +432,7 @@ git tag vx.y.z && git push && git push origin vx.y.z
   附件超过 20 MB 仍会尝试发送，但正文与日志会提示可能被邮件服务商拒收。
   本地目录目前不做自动清理，需要时人工删除旧文件。
 - **前端**是 `@jiangood/open-admin` 之上的薄层，页面在 `web/src/pages/`，构建配置 `web/vite.config.js`。
-- **占满剩余区域一律用 `FillLayout`**（`web/src/components/FillLayout.jsx`），
+- **占满剩余区域一律用 `FillSpace`**（`web/src/components/FillSpace.jsx`），
   **不要再写** `window.innerHeight - N`、`calc(100vh - Npx)` 或写死高度——这些估算遇到头部卡片换行、
   页签条换行、字号 / 主题变化就会算错，表现为底部留大片空白或页面滚动条 + 内层滚动条。
   组件宽度默认 `100%`，高度由「自身顶部到最近可滚动祖先（`.oa-page` / `ant-drawer-body`）底部」实时测量

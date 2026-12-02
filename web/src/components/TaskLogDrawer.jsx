@@ -1,7 +1,7 @@
 import React from 'react'
 import {Drawer} from 'antd'
 import LogView from './LogView'
-import FillLayout from './FillLayout'
+import FillSpace from './FillSpace'
 
 /**
  * 统一任务日志抽屉：支持 ws/http 传输。
@@ -18,13 +18,13 @@ export default class extends React.Component {
                        onClose={onClose}
                        styles={{body: {padding: 12}}}>
             {open && logId && url
-                ? <FillLayout>
+                ? <FillSpace>
                     {({height}) => <LogView key={logId}
                                             url={url}
                                             websocket={true}
                                             height={height}
                                             onClose={onEnd}/>}
-                </FillLayout>
+                </FillSpace>
                 : null}
         </Drawer>
     }

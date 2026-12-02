@@ -9,7 +9,7 @@ import ContainerStats from '../../components/container/ContainerStats'
 import ContainerFiles from '../../components/container/ContainerFiles'
 import ContainerConsole from '../../components/container/ContainerConsole'
 import ConvertToAppModal from '../../components/ConvertToAppModal'
-import FillLayout from '../../components/FillLayout'
+import FillSpace from '../../components/FillSpace'
 import {formatRunningDuration, formatTime, isRunningState, stateColor, stateLabel, wsContainerLogPath} from '../../components/container/utils'
 
 export const pageMeta = {
@@ -213,52 +213,52 @@ export default class extends React.Component {
             {
                 key: 'logs',
                 label: '日志',
-                children: <FillLayout>
+                children: <FillSpace>
                     {({height}) => <ContainerLogs url={logUrl} downloadUrl={logDownloadUrl} logsUrl={logsUrl}
                                                  height={height}/>}
-                </FillLayout>
+                </FillSpace>
             },
             {
                 key: 'stats',
                 label: '监控',
                 // 只采当前容器的 docker stats；已停止的容器没有用量，组件内部会提示
-                children: <FillLayout>
+                children: <FillSpace>
                     {({height}) => <ContainerStats hostId={hostId} containerId={targetId}
                                                    running={running} height={height}/>}
-                </FillLayout>
+                </FillSpace>
             },
             {
                 key: 'files',
                 label: '文件',
                 // 内容比一屏短时撑满页签区域（不留空白），长时跟随内容自然增长、由页面统一滚动，
                 // 不再套一层固定高度的内滚动
-                children: <FillLayout>
+                children: <FillSpace>
                     {!hostId && !appId
                         ? <Alert type='warning' showIcon title='缺少主机信息，无法浏览文件'/>
                         : running
                             ? <ContainerFiles hostId={hostId} containerId={targetId}/>
                             : <Alert type='warning' showIcon title='容器未运行，无法浏览文件'/>}
-                </FillLayout>
+                </FillSpace>
             },
             {
                 key: 'console',
                 label: '终端',
-                children: <FillLayout>
+                children: <FillSpace>
                     {({height}) => !hostId && !appId
                         ? <Alert type='warning' showIcon title='缺少主机信息，无法打开终端'/>
                         : <ContainerConsole hostId={hostId} containerId={targetId} running={running}
                                             height={height}/>}
-                </FillLayout>
+                </FillSpace>
             },
             {
                 key: 'info',
                 label: '详情',
                 // 长路径 / 长 ID 强制换行，避免表格撑宽内容区出现横向滚动条；
                 // 内容比一屏短时撑满页签区域，长时由页面统一滚动，不再套一层内滚动
-                children: <FillLayout className='container-detail-pane'>
+                children: <FillSpace className='container-detail-pane'>
                     <ContainerInfo detail={detail}/>
                     <ContainerConfig detail={detail}/>
-                </FillLayout>
+                </FillSpace>
             },
         ]
 

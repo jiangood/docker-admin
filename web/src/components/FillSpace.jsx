@@ -4,7 +4,7 @@ import React from 'react'
 const DEFAULT_MIN_HEIGHT = 360
 
 /**
- * 填满父级滚动容器的剩余区域：宽度 100%，高度 = 容器可视区的剩余高度。
+ * FillSpace —— 填满父级滚动容器的剩余区域（fill the remaining space）：宽度 100%，高度 = 容器可视区的剩余高度。
  * <p>
  * 内容比剩余空间短时正好撑满（不留空白），比剩余空间长时自然增高、由页面统一滚动，
  * 不会产生内层滚动条。需要像素尺寸的子组件（LogView / xterm / CodeMirror / canvas）
@@ -12,18 +12,18 @@ const DEFAULT_MIN_HEIGHT = 360
  * <p>
  * 用法：
  * <pre>
- * &lt;FillLayout minHeight={360}&gt;
+ * &lt;FillSpace minHeight={360}&gt;
  *     &lt;ContainerFiles .../&gt;
- * &lt;/FillLayout&gt;
+ * &lt;/FillSpace&gt;
  *
- * &lt;FillLayout minHeight={360}&gt;
+ * &lt;FillSpace minHeight={360}&gt;
  *     {({height}) =&gt; &lt;ContainerLogs height={height}/&gt;}
- * &lt;/FillLayout&gt;
+ * &lt;/FillSpace&gt;
  * </pre>
  * <p>
  * TODO 上游 open-admin 提供同名组件后删除本文件并改 import
  */
-export default class FillLayout extends React.Component {
+export default class FillSpace extends React.Component {
 
     state = {
         height: this.props.minHeight || DEFAULT_MIN_HEIGHT,
