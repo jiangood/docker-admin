@@ -19,10 +19,11 @@ export const pageMeta = {
 const MIN_PANE_HEIGHT = 360
 
 /**
- * 视口里不属于页签内容的固定部分（后台页签条、页面内边距、基本信息卡、页签卡的内边距与页签条）。
- * 只是估算值，宁可略大一点让页面滚动，也不让日志 / 终端被裁掉。
+ * 还没拿到 DOM 时的兜底估算：视口里不属于页签内容的固定部分
+ * （后台页签条、页面内边距、基本信息卡、页签卡的内边距与页签条）。
+ * 正常渲染后会按实际布局测量（见 measurePaneHeight），这里只保证首屏不至于太离谱。
  */
-const VIEWPORT_CHROME = 350
+const FALLBACK_CHROME = 350
 
 /**
  * 容器详情页（独立页面，替代原来的容器弹窗）。
@@ -58,21 +59,54 @@ export default class extends React.Component {
         convertOpen: false,
     }
 
+    /** 页签卡片的 DOM 引用：按真实布局计算页签内容区高度 */
+    cardRef = React.createRef()
+
     componentDidMount() {
         this.setState({paneHeight: this.measurePaneHeight()})
         window.addEventListener('resize', this.handleResize)
         this.load()
     }
 
+    componentDidUpdate(prevProps, prevState) {
+        // 容器信息变化会改变上方基本信息卡的高度（状态、长名字、页签条换行），需要重新量一次；
+        // 其余渲染（弹窗开关、按钮 loading）不影响页签区域，不必反复测量。
+        if (prevState.detail !== this.state.detail) {
+            this.handleResize()
+        }
+    }
+
     componentWillUnmount() {
         window.removeEventListener('resize', this.handleResize)
     }
 
-    measurePaneHeight = () => Math.max(MIN_PANE_HEIGHT, (window.innerHeight || 0) - VIEWPORT_CHROME)
+    /**
+     * 页签内容区高度：从页签内容真正的起点量到滚动容器底部（{@code .oa-page}），
+     * 让日志 / 终端 / 监控正好填满页面，既不留大片空白，也不会把页面撑出滚动条。
+     * 拿不到 DOM（首屏、异常）时退回按视口估算。
+     */
+    measurePaneHeight = () => {
+        const card = this.cardRef.current
+        const page = card && card.closest('.oa-page')
+        // antd 6（@rc-component/tabs）里页签内容容器叫 body-holder，旧版叫 content-holder
+        const holder = card && card.querySelector('.ant-tabs-body-holder, .ant-tabs-content-holder')
+        if (!card || !page || !holder || !(page.clientHeight > 0)) {
+            return Math.max(MIN_PANE_HEIGHT, (window.innerHeight || 0) - FALLBACK_CHROME)
+        }
+        const pageRect = page.getBoundingClientRect()
+        // 内容起点在滚动容器内容坐标里的位置：加上当前滚动量，滚动前后量出来的值一致
+        const contentTop = holder.getBoundingClientRect().top - pageRect.top + (page.scrollTop || 0)
+        const body = card.querySelector('.ant-card-body')
+        const bodyPaddingBottom = body ? parseFloat(window.getComputedStyle(body).paddingBottom) || 0 : 0
+        const cardBorderBottom = parseFloat(window.getComputedStyle(card).borderBottomWidth) || 0
+        const pagePaddingBottom = parseFloat(window.getComputedStyle(page).paddingBottom) || 0
+        const available = page.clientHeight - contentTop - bodyPaddingBottom - cardBorderBottom - pagePaddingBottom
+        return Math.max(MIN_PANE_HEIGHT, Math.floor(available))
+    }
 
     handleResize = () => {
         const paneHeight = this.measurePaneHeight()
-        if (paneHeight !== this.state.paneHeight) {
+        if (Math.abs(paneHeight - this.state.paneHeight) > 1) {
             this.setState({paneHeight})
         }
     }
@@ -250,7 +284,9 @@ export default class extends React.Component {
             {
                 key: 'files',
                 label: '文件',
-                children: <div style={{height: paneHeight, overflow: 'auto'}}>
+                // 内容比一屏短时撑满页签区域（不留空白），长时跟随内容自然增长、由页面统一滚动，
+                // 不再套一层固定高度的内滚动
+                children: <div style={{minHeight: paneHeight}}>
                     {!hostId && !appId
                         ? <Alert type='warning' showIcon title='缺少主机信息，无法浏览文件'/>
                         : running
@@ -269,8 +305,9 @@ export default class extends React.Component {
             {
                 key: 'info',
                 label: '详情',
-                // 长路径 / 长 ID 强制换行，避免表格撑宽内容区出现横向滚动条
-                children: <div className='container-detail-pane' style={{height: paneHeight, overflowY: 'auto'}}>
+                // 长路径 / 长 ID 强制换行，避免表格撑宽内容区出现横向滚动条；
+                // 内容比一屏短时撑满页签区域，长时由页面统一滚动，不再套一层内滚动
+                children: <div className='container-detail-pane' style={{minHeight: paneHeight}}>
                     <ContainerInfo detail={detail}/>
                     <ContainerConfig detail={detail}/>
                 </div>
@@ -279,7 +316,7 @@ export default class extends React.Component {
 
         return <Page padding>
             {header}
-            <Card size='small' styles={{body: {padding: 12}}}>
+            <Card size='small' ref={this.cardRef} styles={{body: {padding: 12}}}>
                 <Tabs destroyOnHidden activeKey={activeKey} items={items}
                       onChange={key => this.setState({activeKey: key})}/>
             </Card>

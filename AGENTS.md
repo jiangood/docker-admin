@@ -228,6 +228,9 @@ git tag vx.y.z && git push && git push origin vx.y.z
   或 `appId`（应用维度，走 `admin/app/containerDetail` 与 `/admin/ws/log/{appId}`），
   页签默认停在日志。页面上方是基本信息与启动 / 停止 / 重启 / 删除，
   下方是横向页签（日志 / 监控 / 文件 / 终端 / 详情）；主机详情的容器列表、监控表跳到这里（应用详情「容器日志」只保留日志，不再提供跳转入口）。
+  页签内容区高度按真实布局测量（`view.jsx` 的 `measurePaneHeight`：页签内容起点到 `.oa-page` 底部），
+  日志 / 终端 / 监控用它铺满可视区，不再是「视口减固定值」的估算（那样会留大片空白，或把页面撑出滚动条）；
+  文件与详情内容长度不定，只给 `minHeight`（短时撑满区域、长时跟随内容让页面统一滚动），页签内不再套一层滚动条。
   「监控」页签只采当前容器，等价于 `docker stats <容器>`：前端 `web/src/components/container/ContainerStats.jsx`
   每 5 秒调 `admin/container/stats`（`HostUsageService#containerUsage`，与主机监控同一套 stats 换算口径，
   单次请求现采 `stream=0`、不缓存不落库），页面不可见时暂停轮询；容器未运行时直接提示无用量，
