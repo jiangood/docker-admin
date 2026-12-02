@@ -221,10 +221,11 @@ export default class extends React.Component {
             {
                 key: 'stats',
                 label: '监控',
-                // 只采当前容器的 docker stats；已停止的容器没有用量，组件内部会提示
+                // 只采当前容器的 docker stats；已停止的容器没有用量，组件内部会提示。
+                // 指标卡片自带 Row 的负边距，一旦包进固定高度的内滚动容器就会多出一条横向滚动条，
+                // 所以这里和文件 / 详情一样只占满、不内滚：内容长时跟随页面一起滚动
                 children: <FillSpace>
-                    {({height}) => <ContainerStats hostId={hostId} containerId={targetId}
-                                                   running={running} height={height}/>}
+                    <ContainerStats hostId={hostId} containerId={targetId} running={running}/>
                 </FillSpace>
             },
             {

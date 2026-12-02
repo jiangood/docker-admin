@@ -229,11 +229,14 @@ git tag vx.y.z && git push && git push origin vx.y.z
   页签默认停在日志。页面上方是基本信息与启动 / 停止 / 重启 / 删除，
   下方是横向页签（日志 / 监控 / 文件 / 终端 / 详情）；主机详情的容器列表、监控表跳到这里（应用详情「容器日志」只保留日志，不再提供跳转入口）。
   页签内容区统一用公共组件 `FillSpace`（`web/src/components/FillSpace.jsx`）占满剩余区域：
-  日志 / 监控 / 终端用渲染函数拿 `height`，文件与详情用普通子节点（内容短时撑满、长时由页面统一滚动）；
+  日志 / 终端用渲染函数拿 `height`，监控 / 文件 / 详情用普通子节点（内容短时撑满、长时由页面统一滚动）；
   「监控」页签只采当前容器，等价于 `docker stats <容器>`：前端 `web/src/components/container/ContainerStats.jsx`
   每 5 秒调 `admin/container/stats`（`HostUsageService#containerUsage`，与主机监控同一套 stats 换算口径，
   单次请求现采 `stream=0`、不缓存不落库），页面不可见时暂停轮询；容器未运行时直接提示无用量，
   采集失败只在页签里就地展示原因。`ContainerUsageVo` 复用主机监控的 DTO。
+  **监控页签不要再套固定高度 + `overflowY: auto` 的内滚动容器**：指标卡片是 `Row gutter` 的负边距
+  （左右各 -12px），配两轴滚动容器会多出一条「只能滚动 12px 空白」的横向滚动条；
+  高度交给外层 `FillSpace`，内容长时跟随页面滚动。
   文件页签的上传不允许覆盖：前端先按当前目录列表预检同名条目，后端 `admin/container/upload`
   再用 `ContainerService#fileKind`（容器内 sh test 优先、distroless 回退 Docker archive 接口）兜底，
   已存在同名文件 / 目录一律拒绝。

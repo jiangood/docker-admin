@@ -165,7 +165,7 @@ export default class extends React.Component {
     }
 
     render() {
-        const {running, hostId, height} = this.props
+        const {running, hostId} = this.props
         const {usage, loading, error, updatedAt} = this.state
 
         if (!hostId) {
@@ -178,7 +178,10 @@ export default class extends React.Component {
 
         const collectError = error || (usage && usage.error)
 
-        return <div style={{height, overflowY: 'auto'}}>
+        // 不要再套固定高度 + overflowY: auto 的内滚动容器：里面 Row 的 gutter 是负边距
+        // （左右各 -12px），配合两轴滚动容器会多出一条横向滚动条，且滚动到的都是空的列内边距。
+        // 高度由外层 FillSpace 撑满，内容超过一屏时跟随页面一起滚动。
+        return <div>
             <div style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                 gap: 12, marginBottom: 16,
