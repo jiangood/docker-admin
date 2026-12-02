@@ -212,8 +212,9 @@ git tag vx.y.z && git push && git push origin vx.y.z
   保留终端内容），并每 25 秒发 `{"type":"ping"}` 心跳，避免 nginx / 隧道按空闲连接断开。
   **容器控制台不参与持久化**（`ContainerConsole` 不传 `autoReconnect`），行为与以前一致；
   平台重启或辅助容器重建 / 切换目录后主机终端会话也会丢失（shell 运行在辅助容器内）。
-- **容器转为应用（容器数据还在、应用记录丢失时的恢复入口）：** 主机详情「容器」Tab 的操作栏
-  与容器详情页顶部都有「转为应用」按钮（权限 `app:save`，重建容器额外要求 `app:deploy`）。
+- **容器转为应用（容器数据还在、应用记录丢失时的恢复入口）：** 入口在容器详情页顶部的
+  「转为应用」按钮（权限 `app:save`，重建容器额外要求 `app:deploy`）；主机详情的容器列表只保留
+  名称列跳转，不再有操作列。
   弹窗组件是 `web/src/components/ConvertToAppModal.jsx`：后端按容器 inspect 生成应用草稿
   （`admin/container/appDraft`：名称 / 镜像 / 端口 / 目录挂载 / 环境变量 / 标签 / 启动命令 /
   设备请求，命名卷、自定义 entrypoint、Compose 标签等无法完整还原的项以 warnings 提示），
@@ -225,8 +226,12 @@ git tag vx.y.z && git push && git push origin vx.y.z
 - **容器详情页：** 容器不再用弹窗 / 内嵌页签展示，统一走独立页面 `/container/view`
   （`web/src/pages/container/view.jsx`，pageMeta「容器详情」）。参数为 `hostId` + `containerId`（主机维度）
   或 `appId`（应用维度，走 `admin/app/containerDetail` 与 `/admin/ws/log/{appId}`），
-  `tab=logs|info|files|console` 直达对应页签。页面上方是基本信息与启动 / 停止 / 重启 / 删除，
-  下方是横向页签（日志 / 文件 / 终端 / 详情）；主机详情的容器列表、监控表跳到这里（应用详情「容器日志」只保留日志，不再提供跳转入口）。
+  页签默认停在日志。页面上方是基本信息与启动 / 停止 / 重启 / 删除，
+  下方是横向页签（日志 / 监控 / 文件 / 终端 / 详情）；主机详情的容器列表、监控表跳到这里（应用详情「容器日志」只保留日志，不再提供跳转入口）。
+  「监控」页签只采当前容器，等价于 `docker stats <容器>`：前端 `web/src/components/container/ContainerStats.jsx`
+  每 5 秒调 `admin/container/stats`（`HostUsageService#containerUsage`，与主机监控同一套 stats 换算口径，
+  单次请求现采 `stream=0`、不缓存不落库），页面不可见时暂停轮询；容器未运行时直接提示无用量，
+  采集失败只在页签里就地展示原因。`ContainerUsageVo` 复用主机监控的 DTO。
   文件页签的上传不允许覆盖：前端先按当前目录列表预检同名条目，后端 `admin/container/upload`
   再用 `ContainerService#fileKind`（容器内 sh test 优先、distroless 回退 Docker archive 接口）兜底，
   已存在同名文件 / 目录一律拒绝。

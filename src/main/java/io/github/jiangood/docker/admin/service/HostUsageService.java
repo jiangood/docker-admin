@@ -2,6 +2,8 @@ package io.github.jiangood.docker.admin.service;
 
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.async.ResultCallback;
+import com.github.dockerjava.api.command.InspectContainerResponse;
+import com.github.dockerjava.api.exception.NotFoundException;
 import com.github.dockerjava.api.model.BlkioStatEntry;
 import com.github.dockerjava.api.model.BlkioStatsConfig;
 import com.github.dockerjava.api.model.Container;
@@ -71,6 +73,9 @@ public class HostUsageService {
     /** 单容器采集超时：dockerd 的两次采样本身约 1 秒，留足余量。 */
     private static final long PER_CONTAINER_TIMEOUT_MILLIS = 4_000;
 
+    /** 容器详情「监控」页签单次采集的总预算（建立连接 + inspect + info + stats）。 */
+    private static final Duration PER_CONTAINER_HOST_TIMEOUT = Duration.ofSeconds(8);
+
     @Resource
     private HostService hostService;
 
@@ -99,6 +104,66 @@ public class HostUsageService {
         Host host = hostService.findById(hostId)
                 .orElseThrow(() -> new BusinessException("主机不存在"));
         return collect(host);
+    }
+
+    /**
+     * 单个容器的实时用量（容器详情「监控」页签用），等价于 {@code docker stats <容器>} 的一行。
+     * <p>
+     * 与 {@link #usage(String)} 的区别：不列主机上的其他容器、也不做主机汇总，只采这一个容器。
+     * 采集失败（容器已停止、容器不存在、主机不可达等）时返回带 {@link ContainerUsageVo#getError()}
+     * 的对象而不是抛错，前端据此在页签里就地展示原因。
+     */
+    public ContainerUsageVo containerUsage(Host host, String containerId) {
+        ContainerUsageVo vo;
+        try {
+            vo = dockerClientManager.callWithTimeout(host, PER_CONTAINER_HOST_TIMEOUT,
+                    client -> collectSingle(client, containerId));
+        } catch (NotFoundException e) {
+            vo = new ContainerUsageVo();
+            vo.setId(containerId);
+            vo.setError("容器不存在或已被删除");
+        } catch (Exception e) {
+            log.warn("实时用量：主机 {} 容器 {} 采集失败：{}", host.getName(), containerId, e.toString());
+            vo = new ContainerUsageVo();
+            vo.setId(containerId);
+            vo.setError(rootMessage(e));
+        }
+        vo.setHostId(host.getId());
+        vo.setHostName(host.getName());
+        vo.setCollectedAt(System.currentTimeMillis());
+        return vo;
+    }
+
+    /**
+     * 单个容器的一次采集：先确认容器在运行（已停止的容器 stats 没有意义，dockerd 也会直接拒绝），
+     * 再取主机 CPU 核数作为 {@code online_cpus} 缺失时的兜底，最后采一次 stats 快照。
+     */
+    private ContainerUsageVo collectSingle(DockerClient client, String containerId) {
+        InspectContainerResponse inspect = client.inspectContainerCmd(containerId).exec();
+
+        ContainerUsageVo vo = new ContainerUsageVo();
+        vo.setId(inspect.getId());
+        vo.setName(trimSlash(inspect.getName()));
+        if (inspect.getConfig() != null) {
+            vo.setImage(inspect.getConfig().getImage());
+        }
+
+        InspectContainerResponse.ContainerState state = inspect.getState();
+        if (state == null || !Boolean.TRUE.equals(state.getRunning())) {
+            vo.setError("容器未运行，没有实时用量");
+            return vo;
+        }
+
+        Info info = client.infoCmd().exec();
+        fill(vo, stats(client, containerId), info.getNCPU());
+        return vo;
+    }
+
+    private static String trimSlash(String name) {
+        if (name == null) {
+            return null;
+        }
+        return name.startsWith("/") ? name.substring(1) : name;
     }
 
     /**

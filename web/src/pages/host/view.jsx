@@ -4,8 +4,6 @@ import {DeleteOutlined, ExportOutlined, ImportOutlined, ReloadOutlined} from '@a
 import {HttpClient, Page, PageUtils, PermUtils} from "@jiangood/open-admin"
 import HostImageExportModal from "../../components/HostImageExportModal"
 import HostImageImportModal from "../../components/HostImageImportModal"
-import ConvertToAppModal from "../../components/ConvertToAppModal"
-import LinkButton from "../../components/LinkButton"
 import {
     formatBytes,
     formatClock,
@@ -105,9 +103,6 @@ export default class extends React.Component {
         pruneLoading: false,
         // 清理构建临时容器同样要逐个 inspect / 删除，按钮单独 loading
         pruneContainersLoading: false,
-
-        // 「容器转为应用」弹窗的目标容器
-        convertTarget: null,
 
         // 实时用量（docker stats）：每次轮询都让后端现采一轮，不用定时任务的快照
         usage: null,
@@ -305,29 +300,16 @@ export default class extends React.Component {
     }
 
     /**
-     * 打开容器详情页（独立页签）。tab 为页面的页签：logs / info / files / console，
-     * 列表里的「详情 / 日志 / 文件 / 终端」按钮据此直达对应页签。
-     * 停止 / 删除等操作也都在容器页里做，列表只负责跳转。
+     * 打开容器详情页（独立页签），页签固定从日志开始。
+     * 停止 / 删除等操作都在容器页里做，列表只负责跳转。
      */
-    openContainer = (record, tab = 'logs') => {
+    openContainer = (record) => {
         const id = this.state.id
         if (!id || !record) {
             return
         }
         PageUtils.open(`/container/view?hostId=${encodeURIComponent(id)}`
-            + `&containerId=${encodeURIComponent(record.id)}`
-            + `&tab=${encodeURIComponent(tab)}`)
-    }
-
-    /**
-     * 打开「容器转为应用」弹窗：把历史遗留 / 手工创建的容器登记为应用。
-     * 默认不重启容器，也可在弹窗里勾选按配置重建。
-     */
-    openConvertToApp = record => {
-        if (!record) {
-            return
-        }
-        this.setState({convertTarget: record})
+            + `&containerId=${encodeURIComponent(record.id)}`)
     }
 
     /**
@@ -473,10 +455,7 @@ export default class extends React.Component {
             return <Page padding><Result status='warning' title='缺少主机 id'/></Page>
         }
 
-        const canContainerFile = PermUtils.hasPermission('container:file')
-        const canContainerExec = PermUtils.hasPermission('container:exec')
         const canContainerOperate = PermUtils.hasPermission('container:operate')
-        const canAppSave = PermUtils.hasPermission('app:save')
 
         const containerColumns = [
             {
@@ -501,27 +480,6 @@ export default class extends React.Component {
                     .join(', ') || '-'
             },
             {title: '创建时间', dataIndex: 'created', width: 170, render: v => formatTime(v)},
-            {
-                // 详情 / 日志只需查看权限（host:list），文件 / 终端分别要求
-                // container:file / container:exec，转为应用要求 app:save；
-                // 停止 / 删除在容器页里做
-                title: '操作', width: 280,
-                render: (_, record) => <Space size={4}>
-                    <LinkButton size='small'
-                                onClick={() => this.openContainer(record, 'info')}>详情</LinkButton>
-                    <LinkButton size='small'
-                                onClick={() => this.openContainer(record, 'logs')}>日志</LinkButton>
-                    {canContainerFile &&
-                        <LinkButton size='small'
-                                    onClick={() => this.openContainer(record, 'files')}>文件</LinkButton>}
-                    {canContainerExec &&
-                        <LinkButton size='small'
-                                    onClick={() => this.openContainer(record, 'console')}>终端</LinkButton>}
-                    {canAppSave &&
-                        <LinkButton size='small'
-                                    onClick={() => this.openConvertToApp(record)}>转为应用</LinkButton>}
-                </Space>
-            },
         ]
 
         const canImage = PermUtils.hasPermission('host:image')
@@ -701,19 +659,6 @@ export default class extends React.Component {
                                   }}/>
 
             <HostImageExportModal ref={this.exportModalRef} hostId={this.state.id}/>
-
-            <ConvertToAppModal open={!!this.state.convertTarget}
-                               hostId={this.state.id}
-                               containerId={this.state.convertTarget?.id}
-                               onCancel={() => this.setState({convertTarget: null})}
-                               onSuccess={() => {
-                                   const id = this.state.id
-                                   // 选择重建时旧容器会被异步停止 / 删除，稍后刷新列表
-                                   setTimeout(() => {
-                                       this.loadContainers(id)
-                                       this.loadInfo(id)
-                                   }, 1500)
-                               }}/>
         </Page>
     }
 }

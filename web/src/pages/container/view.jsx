@@ -5,6 +5,7 @@ import {HttpClient, Page, PageUtils, PermUtils} from '@jiangood/open-admin'
 import ContainerInfo from '../../components/container/ContainerInfo'
 import ContainerConfig from '../../components/container/ContainerConfig'
 import ContainerLogs from '../../components/container/ContainerLogs'
+import ContainerStats from '../../components/container/ContainerStats'
 import ContainerFiles from '../../components/container/ContainerFiles'
 import ContainerConsole from '../../components/container/ContainerConsole'
 import ConvertToAppModal from '../../components/ConvertToAppModal'
@@ -27,11 +28,11 @@ const VIEWPORT_CHROME = 350
  * 容器详情页（独立页面，替代原来的容器弹窗）。
  * <p>
  * 入口：主机详情页的容器列表 / 监控表、应用详情页「容器日志」（应用详情页只保留日志，不再提供跳转入口）。
- * 参数：{@code hostId} + {@code containerId}（主机维度），或 {@code appId}（应用维度，额外校验数据权限），
- * {@code tab} 指定首次打开的页签（logs / info / files / console）。
+ * 参数：{@code hostId} + {@code containerId}（主机维度），或 {@code appId}（应用维度，额外校验数据权限）。
+ * 页签默认停在日志。
  * <p>
- * 上方是基本信息与操作，下方是横向页签（日志 / 文件 / 终端 / 详情）。
- * 页签开启 destroyOnHidden：切走即关闭日志 / 终端 WebSocket，回来时重新拉取。
+ * 上方是基本信息与操作，下方是横向页签（日志 / 监控 / 文件 / 终端 / 详情）。
+ * 页签开启 destroyOnHidden：切走即关闭日志 / 终端 / 监控的 WebSocket 与轮询，回来时重新拉取。
  */
 export default class extends React.Component {
 
@@ -58,8 +59,7 @@ export default class extends React.Component {
     }
 
     componentDidMount() {
-        const {tab} = this.state.params
-        this.setState({activeKey: tab || 'logs', paneHeight: this.measurePaneHeight()})
+        this.setState({paneHeight: this.measurePaneHeight()})
         window.addEventListener('resize', this.handleResize)
         this.load()
     }
@@ -239,6 +239,13 @@ export default class extends React.Component {
                 label: '日志',
                 children: <ContainerLogs url={logUrl} downloadUrl={logDownloadUrl} logsUrl={logsUrl}
                                          height={paneHeight}/>
+            },
+            {
+                key: 'stats',
+                label: '监控',
+                // 只采当前容器的 docker stats；已停止的容器没有用量，组件内部会提示
+                children: <ContainerStats hostId={hostId} containerId={targetId}
+                                          running={running} height={paneHeight}/>
             },
             {
                 key: 'files',

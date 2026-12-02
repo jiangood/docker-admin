@@ -11,6 +11,7 @@ import io.github.jiangood.docker.admin.dto.ContainerFileWriteRequest;
 import io.github.jiangood.docker.admin.service.AppService;
 import io.github.jiangood.docker.admin.service.ContainerService;
 import io.github.jiangood.docker.admin.service.HostService;
+import io.github.jiangood.docker.admin.service.HostUsageService;
 import io.github.jiangood.docker.admin.util.ContainerPermTool;
 import io.github.jiangood.docker.admin.websocket.DockerLogService;
 import io.github.jiangood.openadmin.framework.perm.HasPermission;
@@ -52,6 +53,9 @@ public class ContainerController {
     @Resource
     private DockerSettings dockerSettings;
 
+    @Resource
+    private HostUsageService hostUsageService;
+
     // ------------------------------------------------------------------ 查看
 
     /** 主机上的容器列表。 */
@@ -70,6 +74,20 @@ public class ContainerController {
         Host host = requireHost(hostId);
         Assert.hasText(containerId, "containerId 不能为空");
         return AjaxResult.ok().data(containerService.inspect(host, containerId));
+    }
+
+    /**
+     * 单个容器的实时用量（容器详情「监控」页签），等价于 {@code docker stats <容器>} 的一行。
+     * <p>
+     * 每次请求现采一轮（{@code stream=0}），不做缓存也不落库；采集失败时返回带 {@code error}
+     * 的对象，前端在页签里就地提示，不弹全局错误。
+     */
+    @RequestMapping("stats")
+    public AjaxResult stats(String hostId, String containerId) {
+        ContainerPermTool.assertView();
+        Host host = requireHost(hostId);
+        Assert.hasText(containerId, "containerId 不能为空");
+        return AjaxResult.ok().data(hostUsageService.containerUsage(host, containerId));
     }
 
     // ------------------------------------------------------------ 转为应用
