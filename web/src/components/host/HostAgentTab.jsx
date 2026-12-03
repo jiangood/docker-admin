@@ -1,12 +1,11 @@
 import React from 'react'
 import {Alert, Button, Card, message, Popconfirm, Space, Tooltip} from 'antd'
 import {CloudServerOutlined, PlusOutlined, StopOutlined, UploadOutlined} from '@ant-design/icons'
-import {HttpClient, PermUtils} from '@jiangood/open-admin'
+import {FillSpace, HttpClient, PermUtils} from '@jiangood/open-admin'
 import AgentCommands from './AgentCommands'
 import AgentUpload from './AgentUpload'
 import HostAgentAlert from './HostAgentAlert'
 import HostCli from './HostCli'
-import FillSpace from '../FillSpace'
 
 /**
  * 主机 Agent 面板：整块用 Card 承载，标题是「主机名 · Agent」，

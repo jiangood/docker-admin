@@ -7,9 +7,8 @@ import {
     ReloadOutlined,
     StopOutlined
 } from '@ant-design/icons'
-import {getToken, HttpClient, Page, Perm, PermUtils} from '@jiangood/open-admin'
+import {FillSpace, getToken, HttpClient, Page, Perm, PermUtils} from '@jiangood/open-admin'
 import CodeMirrorEditor from '../../components/CodeMirrorEditor'
-import FillSpace from '../../components/FillSpace'
 import FieldGitRepository from '../../components/FieldGitRepository'
 import LogView from '../../components/LogView'
 import {normalizeRelativePath} from '../../buildPath'

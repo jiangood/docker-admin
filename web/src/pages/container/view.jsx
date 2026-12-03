@@ -1,7 +1,7 @@
 import React from 'react'
 import {Alert, Button, Card, Checkbox, message, Modal, Result, Space, Spin, Tabs, Tag, Typography} from 'antd'
 import {ReloadOutlined} from '@ant-design/icons'
-import {HttpClient, Page, PageUtils, PermUtils} from '@jiangood/open-admin'
+import {FillSpace, HttpClient, Page, PageUtils, PermUtils} from '@jiangood/open-admin'
 import ContainerInfo from '../../components/container/ContainerInfo'
 import ContainerConfig from '../../components/container/ContainerConfig'
 import ContainerLogs from '../../components/container/ContainerLogs'
@@ -9,7 +9,6 @@ import ContainerStats from '../../components/container/ContainerStats'
 import ContainerFiles from '../../components/container/ContainerFiles'
 import ContainerConsole from '../../components/container/ContainerConsole'
 import ConvertToAppModal from '../../components/ConvertToAppModal'
-import FillSpace from '../../components/FillSpace'
 import {formatRunningDuration, formatTime, isRunningState, stateColor, stateLabel, wsContainerLogPath} from '../../components/container/utils'
 
 export const pageMeta = {

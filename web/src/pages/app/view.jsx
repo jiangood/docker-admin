@@ -27,7 +27,7 @@ import {history} from "@jiangood/open-admin";
 import {HttpClient, Page, PageUtils} from "@jiangood/open-admin";
 import PublishForm from "./PublishForm";
 import ContainerLogs from "../../components/container/ContainerLogs";
-import FillSpace from "../../components/FillSpace";
+import {FillSpace} from "@jiangood/open-admin";
 import DeployLogList from "./DeployLogList";
 import LinkButton from "../../components/LinkButton";
 import {stateColor, stateLabel} from "../../components/container/utils";

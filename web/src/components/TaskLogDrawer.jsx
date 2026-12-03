@@ -1,7 +1,7 @@
 import React from 'react'
 import {Drawer} from 'antd'
 import LogView from './LogView'
-import FillSpace from './FillSpace'
+import {FillSpace} from '@jiangood/open-admin'
 
 /**
  * 统一任务日志抽屉：支持 ws/http 传输。
