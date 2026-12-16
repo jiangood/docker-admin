@@ -69,8 +69,8 @@ public class HostController  {
     @Log("主机-保存")
     @HasPermission("host:save")
     @PostMapping("save")
-    public AjaxResult save(@RequestBody Host input, @RequestHeader("X-Body-Fields") List<String> updateFields) throws Exception {
-        service.saveHost(input, updateFields);
+    public AjaxResult save(@RequestBody Host input) throws Exception {
+        service.saveHost(input);
         return AjaxResult.ok().msg("保存成功");
     }
 

@@ -13,8 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -41,7 +39,7 @@ class BuiltinJobRegistrarTest {
         registrar(true).register(JOB_CLASS, NAME, CRON);
 
         ArgumentCaptor<SysJob> captor = ArgumentCaptor.forClass(SysJob.class);
-        verify(sysJobService).save(captor.capture(), isNull());
+        verify(sysJobService).saveJob(captor.capture());
         SysJob saved = captor.getValue();
         assertEquals(JOB_CLASS, saved.getJobClass());
         assertEquals(NAME, saved.getName());
@@ -61,11 +59,7 @@ class BuiltinJobRegistrarTest {
         registrar(true).register(JOB_CLASS, NAME, CRON);
 
         ArgumentCaptor<SysJob> captor = ArgumentCaptor.forClass(SysJob.class);
-        ArgumentCaptor<List<String>> fields = ArgumentCaptor.forClass(List.class);
-        verify(sysJobService).save(captor.capture(), fields.capture());
-        // 更新已有行必须带字段列表，框架的 updateField 不接受空列表
-        assertTrue(fields.getValue().containsAll(List.of(
-                SysJob.Fields.name, SysJob.Fields.cron, SysJob.Fields.enabled)));
+        verify(sysJobService).saveJob(captor.capture());
         SysJob saved = captor.getValue();
         assertEquals(NAME, saved.getName());
         assertEquals(CRON, saved.getCron());
@@ -83,7 +77,7 @@ class BuiltinJobRegistrarTest {
 
         registrar(true).register(JOB_CLASS, NAME, CRON);
 
-        verify(sysJobService, never()).save(any(), anyList());
+        verify(sysJobService, never()).saveJob(any());
         assertFalse(configured.getEnabled());
         assertEquals("0 0 4 * * ?", configured.getCron());
     }

@@ -30,7 +30,6 @@ import org.springframework.util.Assert;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -198,12 +197,12 @@ public class AppController {
     @Log("应用-保存")
     @HasPermission("app:save")
     @RequestMapping("save")
-    public AjaxResult save(@RequestBody App app, @RequestHeader("X-Body-Fields") List<String> requestBodyKeys) throws Exception {
+    public AjaxResult save(@RequestBody App app) throws Exception {
         // 修改已有应用时校验数据权限（新增不受限）
         if (StrUtil.isNotBlank(app.getId())) {
             assertAppAccess(app.getId());
         }
-        service.saveApp(app, requestBodyKeys);
+        service.saveApp(app);
         return AjaxResult.ok().msg("保存成功");
     }
 
@@ -214,7 +213,7 @@ public class AppController {
     @HasPermission("app:deploy")
     @RequestMapping("saveAndDeploy")
     public AjaxResult saveAndDeploy(@RequestBody App app) throws Exception {
-        App saved = service.saveApp(app, null);
+        App saved = service.saveApp(app);
         service.deploy(saved, false, DeployTrigger.CREATE);
         return AjaxResult.ok().msg("部署指令已发送");
     }

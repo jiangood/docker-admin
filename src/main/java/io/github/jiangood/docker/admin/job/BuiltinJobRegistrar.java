@@ -10,8 +10,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.quartz.ObjectAlreadyExistsException;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
-
 /**
  * 内建定时任务的幂等登记。
  * <p>
@@ -28,12 +26,6 @@ import java.util.List;
 @Component
 @RequiredArgsConstructor
 public class BuiltinJobRegistrar {
-
-    /**
-     * 更新已有行时要写回的字段。框架的 update 只复制列出的字段，传空列表会直接断言失败。
-     */
-    private static final List<String> UPDATE_FIELDS = List.of(
-            SysJob.Fields.name, SysJob.Fields.cron, SysJob.Fields.enabled);
 
     private final SysJobService sysJobService;
     private final SysJobRepository sysJobRepository;
@@ -80,7 +72,7 @@ public class BuiltinJobRegistrar {
     private void save(SysJob job, String name) {
         try {
             boolean created = job.isNew();
-            sysJobService.save(job, created ? null : UPDATE_FIELDS);
+            sysJobService.saveJob(job);
             log.info(created
                             ? "已自动创建定时任务「{}」（{}）"
                             : "已补全自动登记的空定时任务「{}」（{}）",

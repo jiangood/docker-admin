@@ -76,8 +76,8 @@ public class RegistryController {
     @Log("镜像注册中心-保存")
     @HasPermission("registry:save")
     @PostMapping("save")
-    public AjaxResult save(@RequestBody Registry input, @RequestHeader(value = "X-Body-Fields", required = false) List<String> updateFields) {
-        service.saveRegistry(input, updateFields);
+    public AjaxResult save(@RequestBody Registry input) {
+        service.saveRegistry(input);
         return AjaxResult.ok().msg("保存成功");
     }
 

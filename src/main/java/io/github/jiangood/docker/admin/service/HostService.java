@@ -19,7 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.Assert;
 
 import java.net.URI;
-import java.util.ArrayList;
 import java.util.List;
 
 @Slf4j
@@ -31,13 +30,6 @@ public class HostService extends BaseService<Host> {
     private final HostAgentConfigRepository hostAgentConfigRepository;
     private final ProxyRepository proxyRepository;
     private final DockerSettings dockerSettings;
-
-    /**
-     * 代理的五个落库字段：界面只提交 {@code proxyId}，由 {@link #normalizeProxy} 从代理配置复制。
-     */
-    private static final List<String> PROXY_FIELDS = List.of(
-            Host.Fields.proxyType, Host.Fields.proxyHost, Host.Fields.proxyPort,
-            Host.Fields.proxyUsername, Host.Fields.proxyPassword);
 
     /**
      * 获得镜像构建主机（系统默认 runner）。
@@ -78,32 +70,36 @@ public class HostService extends BaseService<Host> {
      * 保证同时只有一台构建主机，避免多处构建相互干扰。
      */
     @Transactional
-    public Host saveHost(Host input, List<String> updateFields) {
+    public Host saveHost(Host input) {
         normalize(input);
         Assert.hasText(input.getIp(), "请填写主机 IP 地址");
         fillSshPassword(input);
-
-        // 界面只提交一个 proxyId，真正连接用的五个字段不在请求体里，
-        // 编辑时要把它们补进更新列表，否则同步过来的值（包括「清空代理」）写不进库。
-        List<String> fields = updateFields == null ? new ArrayList<>() : new ArrayList<>(updateFields);
-        if (fields.contains(Host.Fields.proxyId)) {
-            for (String field : PROXY_FIELDS) {
-                if (!fields.contains(field)) {
-                    fields.add(field);
-                }
-            }
-        }
-        // 连接方式切到本机时 normalize 已清空代理；即使前端没提交 proxyId，
-        // 也要把库里可能残留的引用写掉，避免以后再切回远程时代理莫名其妙冒出来。
-        if (Host.TYPE_LOCAL.equalsIgnoreCase(input.getConnectionType())
-                && !fields.contains(Host.Fields.proxyId)) {
-            fields.add(Host.Fields.proxyId);
-        }
-
         fillProxyPassword(input);
 
-        // 先落库（create/update 只更新前端提交的字段），再看最终结果决定是否取消其他主机的标记
-        Host saved = StrUtil.isBlank(input.getId()) ? create(input) : update(input, fields);
+        Host saved;
+        if (StrUtil.isBlank(input.getId())) {
+            saved = create(input);
+        } else {
+            saved = findById(input.getId()).orElse(null);
+            Assert.notNull(saved, "主机不存在");
+            saved.setName(input.getName());
+            saved.setIp(input.getIp());
+            saved.setIsRunner(input.getIsRunner());
+            saved.setConnectionType(input.getConnectionType());
+            saved.setDockerHost(input.getDockerHost());
+            saved.setSshHost(input.getSshHost());
+            saved.setSshPort(input.getSshPort());
+            saved.setSshUser(input.getSshUser());
+            saved.setSshPassword(input.getSshPassword());
+            saved.setHeaderName(input.getHeaderName());
+            saved.setHeaderValue(input.getHeaderValue());
+            saved.setProxyId(input.getProxyId());
+            saved.setProxyType(input.getProxyType());
+            saved.setProxyHost(input.getProxyHost());
+            saved.setProxyPort(input.getProxyPort());
+            saved.setProxyUsername(input.getProxyUsername());
+            saved.setProxyPassword(input.getProxyPassword());
+        }
         if (Boolean.TRUE.equals(saved.getIsRunner())) {
             clearRunnerFlagOfOthers(saved.getId());
         }

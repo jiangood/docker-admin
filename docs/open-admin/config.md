@@ -14,6 +14,7 @@
 | `sys.file.s3.*` | S3 对象存储配置 | — |
 | `sys.data-dir` | 数据根目录（**不带结尾斜杠**）：会话落盘、日志、上传文件均在其下派生；换挂载点只改这一项 | /data |
 | `sys.session-idle-time` | Session 超时（分钟），通过 `server.servlet.session.timeout` 生效 | 180 |
+| `sys.remember-me-days` | 「记住我」令牌有效期（天），只影响新签发的令牌 | 7 |
 | `sys.login-lock-minutes` | 登录锁定时长（分钟） | 5 |
 | `sys.login-lock-max-attempts` | 登录异常最大次数，超过则锁定 | 10 |
 | `sys.maximum-sessions` | 最大并发会话数（同一账号同时在线数），超出时按 `sys.max-sessions-prevents-login` 处理 | 5 |
@@ -21,7 +22,9 @@
 | `server.servlet.session.persistent` | 优雅停机时把登录会话落盘，重启后恢复（重启免登录） | true |
 | `server.servlet.session.store-dir` | 会话落盘目录，由 `sys.data-dir` 派生，需可写并位于持久卷 | ${sys.data-dir}/session |
 | `server.servlet.session.timeout` | 会话空闲超时，默认引用 `sys.session-idle-time` | 180m |
+| `server.servlet.session.cookie.same-site` | 会话 cookie 的 SameSite 策略；「记住我」cookie 固定为 Lax | lax |
 | `server.servlet.session.cookie.name` | 会话 cookie 名；同一域名/IP 下部署多套应用时必须各不相同 | JSESSIONID |
+| `server.compression.enabled` | 响应 gzip 压缩（静态资源与 JSON 等）；前置代理已压缩时可关闭 | true |
 | `logging.file.path` | 文件日志目录，由 `sys.data-dir` 派生 | ${sys.data-dir}/logs |
 | `sys.concurrent-login-message` | 被并发登录顶下线或管理员强制下线时的提示文案 | 您的账号已在别处登录，请重新登录 |
 | `sys.concurrent-login-blocked-message` | 并发会话超限、新登录被阻止时的提示文案 | 该账号已在别处登录，请先退出后再登录 |
@@ -30,9 +33,13 @@
 | `sys.job-log-retain-days` | 定时任务执行记录保留天数；任务执行后惰性清理（同一天最多一次，异步执行），`<=0` 表示不清理 | 30 |
 | `sys.job-log-size-warn-mb` | 定时任务日志文件总占用告警阈值（MB），仅用于管理页红色提示，不自动清理；`<=0` 关闭告警 | 1024 |
 
+> **「记住我」密钥自动生成**：签名密钥保存在 `${sys.data-dir}/config/generated.properties`（首次启动自动创建，权限 600），无需配置环境变量。删除文件中的 `sys.remember-me-key` 并重启即可轮换密钥，所有旧令牌立即失效。登录页的「记住我」提示文案由 `sys.remember-me-days` 经 `public/site-info` 下发，改配置后刷新页面即生效。
+
 > 框架的 `.opencode/skills/` 与 `docs/open-admin/` 由 `oa-upgrade-docs` skill 按 `docs/framework-sync.json` 清单，从对应 tag 源码归档同步到业务项目根目录（无需配置）。同步范围与规则以清单为准。
 
-> **数据目录只配一个开关**：会话落盘（`${sys.data-dir}/session`）、日志（`${sys.data-dir}/logs`）、上传文件（`${sys.data-dir}/upload`）都从 `sys.data-dir` 派生，它是**不带结尾斜杠**的根目录。换挂载点/数据卷时只改 `sys.data-dir` 即可，不要在结尾加 `/`（否则会拼出 `/data//session` 之类的路径）。需要单独指定某项时，在业务项目里覆盖对应的派生项（如 `server.servlet.session.store-dir`）。
+> **数据目录只配一个开关**：会话落盘（`${sys.data-dir}/session`）、日志（`${sys.data-dir}/logs`）、上传文件（`${sys.data-dir}/upload`）、自动生成值（`${sys.data-dir}/config/generated.properties`）都从 `sys.data-dir` 派生，它是**不带结尾斜杠**的根目录。换挂载点/数据卷时只改 `sys.data-dir` 即可，不要在结尾加 `/`（否则会拼出 `/data//session` 之类的路径）。需要单独指定某项时，在业务项目里覆盖对应的派生项（如 `server.servlet.session.store-dir`）。
+
+> **静态资源缓存与压缩**：框架默认开启 gzip 响应压缩；`/assets/**` 下是带内容哈希的构建产物，响应头为 `Cache-Control: public, max-age=31536000, immutable`，版本更新后文件名变化自然失效；根目录的品牌图/背景图（`logo.png`、`login_bg.jpg` 等）缓存 7 天；`index.html` 等未哈希页面仍走协商缓存（`Last-Modified`）。
 
 > **会话落盘（重启免登录）**：框架默认开启 `server.servlet.session.persistent`，正常停机时把 `HttpSession` 写入 `server.servlet.session.store-dir`，启动后恢复。仅对**单实例、优雅停机**有效：`kill -9`、JVM 崩溃、断电不会保留会话；多实例请改用 Spring Session 等共享会话方案。首次升级启动时旧的内存会话已丢失，所有用户需重新登录一次，之后正常重启不再需要。session 中的自定义属性必须可序列化；未挂载 `/data` 的项目请覆盖 `sys.data-dir`，或设置 `persistent: false` 关闭。
 
@@ -105,7 +112,7 @@ sys:
 
 ### 只读系统参数
 
-页面右侧用两张只读卡片分别展示「运行时状态」和「启动期配置」：第一张是运行时长（以标签突出）、内网 IP、外网 IP 与数据库连接池用量，底部另起一行展示系统版本与框架版本（含构建时间）；第二张是 `application.yml` / 代码默认值的当前生效值。这些值不能在页面修改，改完 `application.yml` 后需重启；保留版本信息便于确认部署状态，结合连接池水位可定位连接不足等问题。「运行时状态」卡片每 15 秒自动刷新（浏览器标签页隐藏时暂停），方便观察运行时长、IP 与连接池水位。外网 IP 通过公网服务查询，结果缓存 1 小时，获取失败时显示 `-`。
+页面右侧用两张只读卡片分别展示「运行时状态」和「启动期配置」：第一张是运行时长（以标签突出）、内网 IP、外网 IP 与数据库连接池用量，底部另起一行展示系统版本与框架版本；第二张是 `application.yml` / 代码默认值的当前生效值。这些值不能在页面修改，改完 `application.yml` 后需重启；保留版本信息便于确认部署状态，结合连接池水位可定位连接不足等问题。「运行时状态」卡片每 15 秒自动刷新（浏览器标签页隐藏时暂停），方便观察运行时长、IP 与连接池水位。外网 IP 通过公网服务查询，结果缓存 1 小时，获取失败时显示 `-`。
 
 | 展示名 | 配置键 | 说明 |
 |--------|--------|------|
@@ -114,8 +121,8 @@ sys:
 | 外网IP | - | 公网 IPv4 地址，通过公网服务查询，结果缓存 1 小时；获取失败显示 `-` |
 | 数据库连接 | `spring.datasource.url` | 当前生效的 JDBC URL（取连接池实际值）；`//用户:密码@` 与 `password=` 形式的密码已脱敏 |
 | 连接池 | `spring.datasource.hikari` | Hikari 实时用量：活动 / 空闲 / 上限 / 等待线程；非 Hikari 数据源不展示 |
-| 系统版本 | `sys.app-version` | 业务项目（本系统）版本号；打包运行附带构建时间（如 2026/8/1 11:30） |
-| 框架版本 | `sys.framework-version` | open-admin 版本号；打包运行附带构建时间（如 2026/8/1 11:30） |
+| 系统版本 | `sys.app-version` | 业务项目（本系统）版本号 |
+| 框架版本 | `sys.framework-version` | open-admin 版本号 |
 | 最大并发会话数 | `sys.maximum-sessions` | 同一账号同时在线会话上限 |
 | 并发超限策略 | `sys.max-sessions-prevents-login` | `true` 阻止新登录，`false` 踢出旧会话 |
 | 会话空闲超时 | `sys.session-idle-time` | 单位分钟 |
@@ -139,7 +146,7 @@ sys:
 | 站点信息 | `sys.login-box-bottom-tip` | STRING | 空 | 登录框底部提示文案 |
 | 默认界面 | `sys.ui.theme-preset` | SELECT | `antd` | 未自定义用户的默认主题色预设 |
 | 默认界面 | `sys.ui.tabs-enabled` | BOOL | true | 页签模式，关闭为单页模式 |
-| 默认界面 | `sys.ui.menu-mode` | SELECT | `top` | 菜单模式：`side` 侧边菜单 / `top` 顶部菜单 |
+| 默认界面 | `sys.ui.menu-mode` | SELECT | `top_side` | 菜单模式：`top` 全顶部菜单 / `top_side` 顶部+侧边菜单 / `side` 全侧边菜单 |
 | 邮件发送 | `email.provider` | SELECT | 空 | 邮箱类型，决定 SMTP 服务器/端口/加密方式 |
 | 邮件发送 | `email.username` | STRING | 空 | 发件邮箱 |
 | 邮件发送 | `email.password` | STRING（敏感） | 空 | 授权码/应用专用密码，留空表示不修改 |
@@ -514,14 +521,15 @@ toggleLayoutMode();
 
 ### 菜单模式
 
-菜单模式默认 `top`（顶部菜单），可切换为 `side`（侧边菜单）。持久化在 `localStorage` 的 `oa-menu-mode`。
+菜单模式默认 `top_side`（顶部+侧边菜单），可切换为 `top`（全顶部菜单）或 `side`（全侧边菜单）。持久化在 `localStorage` 的 `oa-menu-mode`。
 
 | 模式 | 桌面端 | 手机端（≤768px） |
 |------|--------|------------------|
-| `top` | 顶栏显示一级目录，左侧显示当前一级菜单的子菜单 | 固定汉堡抽屉 + 完整菜单树 |
+| `top` | 顶栏显示完整菜单树（一级菜单只显示文字，图标保留在下拉子菜单），子菜单通过悬浮下拉展开，不显示左侧栏与快捷菜单 | 固定汉堡抽屉 + 完整菜单树 |
+| `top_side` | 顶栏显示一级目录，左侧显示当前一级菜单的子菜单 | 固定汉堡抽屉 + 完整菜单树 |
 | `side` | 左侧直接渲染完整菜单树 | 固定汉堡抽屉 + 完整菜单树 |
 
-- **默认目录**：顶部模式下，根级叶子菜单（未设置 `pid`）会自动归入虚拟一级菜单「业务模块」，避免顶栏一级菜单过多；该虚拟节点仅前端展示，不落库。根级分隔线在顶部模式下忽略。
+- **默认目录**：`top_side` 模式下，根级叶子菜单（未设置 `pid`）会自动归入虚拟一级菜单「业务模块」，避免顶栏一级菜单过多；该虚拟节点仅前端展示，不落库。根级分隔线在 `top_side` 模式下忽略。`top` 直接使用完整菜单树，不做归组。
 - **移动端**：固定使用抽屉导航，菜单模式只影响桌面端；在手机端修改后，回到桌面端生效。
 - 菜单模式切换通过 `EventBus` 的 `menuModeChange` 事件广播，管理布局已内置监听并重渲染。
 - 切换一级菜单时，若当前页面不属于新菜单，左侧不再高亮；打开页面、快捷菜单跳转、浏览器前进/后退会自动定位所属一级菜单。
@@ -529,8 +537,8 @@ toggleLayoutMode();
 ```js
 import { getMenuMode, setMenuMode } from '@jiangood/open-admin';
 
-getMenuMode();                // 'side' | 'top'
-setMenuMode('side');
+getMenuMode();                // 'side' | 'top' | 'top_side'
+setMenuMode('top_side');
 ```
 
 ### 全局默认主题色、页签模式与菜单模式
@@ -541,7 +549,7 @@ setMenuMode('side');
 |-----|------|------|------|
 | `sys.ui.theme-preset` | select | `antd` | 默认主题色预设，可选值与上方「预设主题」一致 |
 | `sys.ui.tabs-enabled` | bool | `true` | `true` 开启页签模式，`false` 为单页模式 |
-| `sys.ui.menu-mode` | select | `top` | `top` 顶部菜单 / `side` 侧边菜单 |
+| `sys.ui.menu-mode` | select | `top_side` | `top` 全顶部菜单 / `top_side` 顶部+侧边菜单 / `side` 全侧边菜单 |
 
 - **优先级**：用户在本地自定义的 `oa-theme-preset` / `oa-layout-tabs` / `oa-menu-mode` 高于系统参数；已自定义用户不受默认值变更影响。
 - 三项均声明为 `publicVisible`，随 `/admin/public/site-info` 的 `config` 字段下发，前端在后台布局渲染前应用，避免闪一下默认样式。

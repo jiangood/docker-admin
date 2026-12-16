@@ -14,7 +14,6 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -53,9 +52,8 @@ public class HostAgentConfigController {
     @Log("主机 Agent-保存")
     @HasPermission("host-agent:save")
     @PostMapping("save")
-    public AjaxResult save(@RequestBody HostAgentConfig input,
-            @RequestHeader(value = "X-Body-Fields", required = false) List<String> updateFields) {
-        service.saveConfig(input, updateFields);
+    public AjaxResult save(@RequestBody HostAgentConfig input) {
+        service.saveConfig(input);
         return AjaxResult.ok().msg("保存成功");
     }
 

@@ -147,19 +147,27 @@ public class AppService extends BaseService<App> {
      * 保存应用：新建走 create，编辑走 update。
      */
     @Transactional
-    public App saveApp(App input, List<String> updateFields) {
+    public App saveApp(App input) {
         // 前端未选择组织机构时会提交空对象 {}，此时 id 为空，需归一为 null，
         // 否则 Hibernate 会把空对象当作未保存的瞬态实体而报错
         if (input.getSysOrg() == null || StrUtil.isBlank(input.getSysOrg().getId())) {
             input.setSysOrg(null);
         }
-        App saved;
         if (StrUtil.isBlank(input.getId())) {
-            saved = create(input);
-        } else {
-            saved = update(input, updateFields);
+            return create(input);
         }
-        return saved;
+        App db = appRepository.findById(input.getId()).orElse(null);
+        Assert.notNull(db, "应用不存在");
+        db.setName(input.getName());
+        db.setSysOrg(input.getSysOrg());
+        db.setTag(input.getTag());
+        db.setHost(input.getHost());
+        db.setImageUrl(input.getImageUrl());
+        db.setImageTag(input.getImageTag());
+        db.setAutoDeploy(input.getAutoDeploy());
+        db.setConfig(input.getConfig());
+        db.setRemark(input.getRemark());
+        return db;
     }
 
     // ---------------- 容器转为应用 ----------------
@@ -242,7 +250,7 @@ public class AppService extends BaseService<App> {
         // 先按容器 id 关联：旧容器没有 app.name 标签、名称也可能被用户改过
         app.setAdoptedContainerId(inspect.getId());
 
-        return saveApp(app, null);
+        return saveApp(app);
     }
 
     private ConvertToAppVo buildDraft(Host host, InspectContainerResponse inspect, DockerClient client) {

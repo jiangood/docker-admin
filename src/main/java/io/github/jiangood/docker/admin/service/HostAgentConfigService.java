@@ -40,7 +40,7 @@ public class HostAgentConfigService extends BaseService<HostAgentConfig> {
      * 因为直接调接口时可能绕过前端校验。
      */
     @Transactional
-    public HostAgentConfig saveConfig(HostAgentConfig input, List<String> updateFields) {
+    public HostAgentConfig saveConfig(HostAgentConfig input) {
         Assert.notNull(input, "缺少 Agent 配置");
         Assert.hasText(input.getHostId(), "请选择主机");
 
@@ -73,7 +73,17 @@ public class HostAgentConfigService extends BaseService<HostAgentConfig> {
             throw new BusinessException("主机「" + host.getName() + "」已有 Agent 配置");
         }
 
-        return StrUtil.isBlank(input.getId()) ? create(input) : update(input, updateFields);
+        if (StrUtil.isBlank(input.getId())) {
+            return create(input);
+        }
+        HostAgentConfig db = findById(input.getId()).orElse(null);
+        Assert.notNull(db, "Agent 配置不存在");
+        db.setName(input.getName());
+        db.setHostId(input.getHostId());
+        db.setImageTag(input.getImageTag());
+        db.setFileRoot(input.getFileRoot());
+        db.setRemark(input.getRemark());
+        return db;
     }
 
     /**

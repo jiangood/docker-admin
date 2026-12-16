@@ -170,7 +170,7 @@ public class RegistryService extends BaseService<Registry> {
 
     /** 无 ID 新增，有 ID 更新。 */
     @Transactional
-    public Registry saveRegistry(Registry input, List<String> updateFields) {
+    public Registry saveRegistry(Registry input) {
         if (StrUtil.isBlank(input.getId())) {
             Assert.hasText(input.getUrl(), "请填写注册中心地址");
             Assert.hasText(input.getNamespace(), "请填写命名空间");
@@ -179,7 +179,11 @@ public class RegistryService extends BaseService<Registry> {
         Registry old = findById(input.getId()).orElse(null);
         Assert.notNull(old, "注册中心不存在");
         if (StrUtil.isBlank(input.getPassword())) input.setPassword(old.getPassword());
-        return update(input, updateFields);
+        old.setUrl(input.getUrl());
+        old.setNamespace(input.getNamespace());
+        old.setUsername(input.getUsername());
+        old.setPassword(input.getPassword());
+        return old;
     }
 
     /**

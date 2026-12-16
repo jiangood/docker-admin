@@ -41,8 +41,7 @@ export default class extends React.Component {
     }
 
     /**
-     * 目标注册中心选项：首项为「系统默认」（空值），
-     * 用显式空值而非 allowClear，避免清除后值为 undefined 而被后端 X-Body-Fields 过滤、无法真正清空。
+     * 目标注册中心选项：首项为「系统默认」（空值），用显式空值保证提交时能清空绑定。
      */
     registrySelectOptions = () => [{value: '', label: '系统默认'}, ...this.state.registryOptions]
 

@@ -50,7 +50,7 @@ public class ProjectController {
     @Log("项目-保存")
     @HasPermission("project:save")
     @PostMapping({"save"})
-    public AjaxResult save(@RequestBody Project param, @RequestHeader("X-Body-Fields") List<String> updateFields) throws Exception {
+    public AjaxResult save(@RequestBody Project param) throws Exception {
         // 修改已有项目时校验数据权限（新增不受限）
         if (StrUtil.isNotBlank(param.getId())) {
             assertProjectAccess(param.getId());
@@ -63,7 +63,7 @@ public class ProjectController {
         // dockerfile 与构建上下文统一存成不带前导 / 的相对路径，空上下文表示仓库根目录
         param.setDockerfile(BuildContextUtils.normalizeDockerfile(param.getDockerfile()));
         param.setContext(BuildContextUtils.normalize(param.getContext()));
-        Project result = this.service.saveProject(param, updateFields);
+        Project result = this.service.saveProject(param);
         return AjaxResult.ok().data(result.getId()).msg("保存成功");
     }
 

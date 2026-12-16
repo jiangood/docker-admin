@@ -57,7 +57,7 @@ public class ProxyService extends BaseService<Proxy> {
      * 无 ID 新增，有 ID 更新；编辑时密码留空表示沿用原密码。
      */
     @Transactional
-    public Proxy saveProxy(Proxy input, List<String> updateFields) {
+    public Proxy saveProxy(Proxy input) {
         Assert.notNull(input, "缺少代理配置");
         normalize(input);
 
@@ -78,21 +78,16 @@ public class ProxyService extends BaseService<Proxy> {
             input.setSortNo(old.getSortNo());
         }
 
-        // 前端默认提交全部字段；仍按 X-Body-Fields 更新，避免覆盖未提交的列
-        List<String> fields = updateFields == null
-                ? new ArrayList<>(List.of(Proxy.Fields.name, Proxy.Fields.type, Proxy.Fields.host,
-                        Proxy.Fields.port, Proxy.Fields.username, Proxy.Fields.password,
-                        Proxy.Fields.remark, Proxy.Fields.sortNo))
-                : new ArrayList<>(updateFields);
-        if (!fields.contains(Proxy.Fields.password)) {
-            fields.add(Proxy.Fields.password);
-        }
-        if (!fields.contains(Proxy.Fields.sortNo)) {
-            fields.add(Proxy.Fields.sortNo);
-        }
-        Proxy saved = update(input, fields);
-        syncToHosts(saved);
-        return saved;
+        old.setName(input.getName());
+        old.setType(input.getType());
+        old.setHost(input.getHost());
+        old.setPort(input.getPort());
+        old.setUsername(input.getUsername());
+        old.setPassword(input.getPassword());
+        old.setRemark(input.getRemark());
+        old.setSortNo(input.getSortNo());
+        syncToHosts(old);
+        return old;
     }
 
     /**

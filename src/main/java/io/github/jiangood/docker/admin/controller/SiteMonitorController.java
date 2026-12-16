@@ -14,11 +14,9 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 
 /**
  * 网站监控：监控项 CRUD + 手动立即检测 + 检测历史查询。
@@ -68,9 +66,8 @@ public class SiteMonitorController {
     @Log("网站监控-保存")
     @HasPermission("site-monitor:save")
     @PostMapping("save")
-    public AjaxResult save(@RequestBody SiteMonitor input,
-            @RequestHeader(value = "X-Body-Fields", required = false) List<String> updateFields) {
-        service.saveMonitor(input, updateFields);
+    public AjaxResult save(@RequestBody SiteMonitor input) {
+        service.saveMonitor(input);
         return AjaxResult.ok().msg("保存成功");
     }
 

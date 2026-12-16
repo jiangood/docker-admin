@@ -9,11 +9,9 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 
 /**
  * 设置菜单「代理管理」接口：列表、下拉选项、保存、删除、排序与连通性测试。
@@ -44,9 +42,8 @@ public class ProxyController {
     @Log("代理管理-保存")
     @HasPermission("proxy:save")
     @PostMapping("save")
-    public AjaxResult save(@RequestBody Proxy input,
-            @RequestHeader(value = "X-Body-Fields", required = false) List<String> updateFields) {
-        service.saveProxy(input, updateFields);
+    public AjaxResult save(@RequestBody Proxy input) {
+        service.saveProxy(input);
         return AjaxResult.ok().msg("保存成功");
     }
 

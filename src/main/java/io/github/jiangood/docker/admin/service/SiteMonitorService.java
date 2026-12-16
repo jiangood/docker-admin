@@ -89,12 +89,23 @@ public class SiteMonitorService extends BaseService<SiteMonitor> {
      * 保存监控项：新增走 create，编辑走 update；保存前补默认值并做校验。
      */
     @Transactional
-    public SiteMonitor saveMonitor(SiteMonitor input, List<String> updateFields) {
+    public SiteMonitor saveMonitor(SiteMonitor input) {
         validate(input);
         if (StrUtil.isBlank(input.getId())) {
             return create(input);
         }
-        return update(input, updateFields);
+        SiteMonitor db = findById(input.getId()).orElse(null);
+        Assert.notNull(db, "监控项不存在");
+        db.setName(input.getName());
+        db.setUrl(input.getUrl());
+        db.setMethod(input.getMethod());
+        db.setKeyword(input.getKeyword());
+        db.setErrorKeyword(input.getErrorKeyword());
+        db.setIntervalMinutes(input.getIntervalMinutes());
+        db.setTimeoutSeconds(input.getTimeoutSeconds());
+        db.setEnabled(input.getEnabled());
+        db.setNotifyEmail(input.getNotifyEmail());
+        return db;
     }
 
     /**

@@ -112,23 +112,17 @@ public class CodeSourceService extends BaseService<CodeSource> {
         }
         clearUnusedCredential(input);
         validateCredential(input);
-        updateField(input, UPDATABLE_FIELDS);
-        return findById(input.getId()).orElse(null);
+        old.setName(input.getName());
+        old.setType(input.getType());
+        old.setAuthType(input.getAuthType());
+        old.setUrl(input.getUrl());
+        old.setUsername(input.getUsername());
+        old.setPassword(input.getPassword());
+        old.setToken(input.getToken());
+        old.setPrivateKey(input.getPrivateKey());
+        old.setPrivateKeyPassphrase(input.getPrivateKeyPassphrase());
+        return old;
     }
-
-    /**
-     * 允许前端更新的字段；此处显式列出，避免把 id/createTime 等未提交字段覆盖为 null。
-     */
-    private static final List<String> UPDATABLE_FIELDS = List.of(
-            CodeSource.Fields.name,
-            CodeSource.Fields.type,
-            CodeSource.Fields.authType,
-            CodeSource.Fields.url,
-            CodeSource.Fields.username,
-            CodeSource.Fields.password,
-            CodeSource.Fields.token,
-            CodeSource.Fields.privateKey,
-            CodeSource.Fields.privateKeyPassphrase);
 
     /**
      * 只保留当前访问方式对应的凭据，避免切换方式后遗留旧凭据。

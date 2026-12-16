@@ -210,7 +210,7 @@ public class ProjectService extends BaseService<Project> {
      * 保存项目：新建走 create，编辑走 update。
      */
     @Transactional
-    public Project saveProject(Project input, List<String> updateFields) {
+    public Project saveProject(Project input) {
         if (StrUtil.isNotBlank(input.getRegistryId())) {
             // 校验绑定的注册中心存在（不存在会抛业务异常）
             registryService.requireRegistry(input.getRegistryId());
@@ -218,7 +218,17 @@ public class ProjectService extends BaseService<Project> {
         if (StrUtil.isBlank(input.getId())) {
             return create(input);
         }
-        return update(input, updateFields);
+        Project db = findById(input.getId()).orElse(null);
+        Assert.notNull(db, "项目不存在");
+        db.setSysOrg(input.getSysOrg());
+        db.setName(input.getName());
+        db.setGitUrl(input.getGitUrl());
+        db.setDockerfile(input.getDockerfile());
+        db.setContext(input.getContext());
+        db.setBuildArg(input.getBuildArg());
+        db.setRegistryId(input.getRegistryId());
+        db.setRemark(input.getRemark());
+        return db;
     }
 
 
