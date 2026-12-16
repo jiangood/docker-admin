@@ -5,6 +5,7 @@ import io.github.jiangood.docker.admin.dto.HostSummaryVo;
 import io.github.jiangood.docker.admin.entity.Host;
 import io.github.jiangood.docker.sdk.engine.DockerClientManager;
 import io.github.jiangood.openadmin.framework.data.specification.Spec;
+import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Sort;
@@ -13,9 +14,12 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -55,11 +59,20 @@ public class HostSummaryService {
      * 查各主机的线程池。用平台线程而非虚拟线程：docker-java / JSch 内部大量 synchronized，
      * 虚拟线程会被固定到载体线程（与 {@link DockerClientManager} 的取舍一致）。
      */
-    private final ExecutorService executor = Executors.newCachedThreadPool(r -> {
-        Thread thread = new Thread(r, "host-summary");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private final ExecutorService executor = new ThreadPoolExecutor(
+            8, 16, 60L, TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(100),
+            r -> {
+                Thread thread = new Thread(r, "host-summary");
+                thread.setDaemon(true);
+                return thread;
+            },
+            new ThreadPoolExecutor.AbortPolicy());
+
+    @PreDestroy
+    void shutdownExecutor() {
+        executor.shutdownNow();
+    }
 
     private volatile HostSummaryVo cache;
     private volatile long cacheTime;
@@ -95,7 +108,11 @@ public class HostSummaryService {
 
         List<Future<HostSummaryVo.Item>> futures = new ArrayList<>(hosts.size());
         for (Host host : hosts) {
-            futures.add(executor.submit(() -> query(host)));
+            try {
+                futures.add(executor.submit(() -> query(host)));
+            } catch (RejectedExecutionException e) {
+                futures.add(CompletableFuture.completedFuture(unreachable(host, "查询线程池繁忙")));
+            }
         }
 
         for (int i = 0; i < hosts.size(); i++) {

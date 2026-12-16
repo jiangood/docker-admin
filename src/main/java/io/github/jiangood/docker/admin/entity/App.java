@@ -142,6 +142,18 @@ public class App extends BaseEntity {
         }
 
         /**
+         * 部署时的健康检查命令（在容器内执行，需容器内有 sh）。
+         * 留空时不检查；配置后新容器启动后执行该命令，退出码 0 视为健康，
+         * 超时或非 0 则回滚到旧容器。
+         */
+        String healthCheckCmd;
+
+        /**
+         * 健康检查最长等待时间（秒），为空时默认 30 秒。
+         */
+        Integer healthCheckTimeoutSeconds;
+
+        /**
          * 设备请求（GPU 等），对应 Docker API 的 HostConfig.DeviceRequests。
          * 与 docker run --gpus / compose 的 devices 一致，为空表示不请求设备。
          */

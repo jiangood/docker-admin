@@ -21,9 +21,8 @@ import io.github.jiangood.docker.admin.service.ImageTagService;
 import io.github.jiangood.docker.admin.service.RegistryService;
 import io.github.jiangood.docker.admin.service.RemoteSyncService;
 import io.github.jiangood.openadmin.modules.task.service.SysTaskLogService;
-import io.github.jiangood.docker.base.OrgAccessTool;
-import io.github.jiangood.openadmin.framework.auth.LoginTool;
 import io.github.jiangood.openadmin.framework.data.specification.Spec;
+import io.github.jiangood.openadmin.framework.log.Log;
 import io.github.jiangood.openadmin.framework.perm.HasPermission;
 import io.github.jiangood.openadmin.util.dto.AjaxResult;
 import io.github.jiangood.openadmin.util.dto.Option;
@@ -93,20 +92,7 @@ public class ImageController {
     @HasPermission("image:view")
     @RequestMapping("page")
     public AjaxResult page(String name, String searchText, @PageableDefault(direction = Sort.Direction.DESC, sort = {"updateTime"}) Pageable pageable) {
-        Spec<Image> q = Spec.of();
-        // 关键字：供 ImagePicker 等按地址或名称模糊查
-        q.orLike(searchText, "imageUrl", "name", "remark");
-        // 列表页「镜像名」查询条件
-        if (StrUtil.isNotBlank(name)) {
-            q.like("name", name);
-        }
-
-        q.or(qq -> {
-            qq.isNull("sysOrg.id");
-            qq.in("sysOrg.id", LoginTool.getOrgPermissions());
-        });
-
-        Page<Image> page = service.findAll(q, pageable);
+        Page<Image> page = service.pageImages(name, searchText, pageable);
         fillLatestTag(page.getContent());
         return AjaxResult.ok().data(page);
     }
@@ -141,11 +127,7 @@ public class ImageController {
     @RequestMapping("getByUrl")
     public AjaxResult getByUrl(String imageUrl) {
         Assert.hasText(imageUrl, "镜像地址不能为空");
-        Image image = service.findByImageUrl(imageUrl);
-        if (image == null) {
-            return AjaxResult.ok().data(null);
-        }
-        OrgAccessTool.assertAccess(image.getSysOrg());
+        Image image = service.findAccessibleByImageUrl(imageUrl);
         return AjaxResult.ok().data(image);
     }
 
@@ -155,10 +137,7 @@ public class ImageController {
         if (StrUtil.isBlank(imageUrl)) {
             return AjaxResult.ok().data(List.of());
         }
-        Image image = service.findByImageUrl(imageUrl);
-        if (image != null) {
-            OrgAccessTool.assertAccess(image.getSysOrg());
-        }
+        service.findAccessibleByImageUrl(imageUrl);
         List<Option> options = imageTagService.tags(imageUrl).stream()
                 .map(v -> new Option(v, v))
                 .toList();
@@ -171,15 +150,7 @@ public class ImageController {
     @HasPermission("image:view")
     @RequestMapping("options")
     public AjaxResult options(String searchText) {
-        Spec<Image> q = Spec.of();
-        if (StrUtil.isNotBlank(searchText)) {
-            q.orLike(searchText, "imageUrl", "name");
-        }
-        q.or(qq -> {
-            qq.isNull("sysOrg.id");
-            qq.in("sysOrg.id", LoginTool.getOrgPermissions());
-        });
-        List<Image> list = service.findAll(q, Sort.by(Sort.Direction.DESC, "updateTime"));
+        List<Image> list = service.listOptions(searchText);
 
         List<Option> options = list.stream()
                 .map(image -> new Option(image.getImageUrl(), image.getImageUrl()))
@@ -196,10 +167,7 @@ public class ImageController {
         if (StrUtil.isBlank(imageUrl)) {
             return AjaxResult.ok().data(List.of());
         }
-        Image image = service.findByImageUrl(imageUrl);
-        if (image != null) {
-            OrgAccessTool.assertAccess(image.getSysOrg());
-        }
+        service.findAccessibleByImageUrl(imageUrl);
         List<App> apps = appRepository.findAllByImageUrl(imageUrl);
         return AjaxResult.ok().data(apps);
     }
@@ -266,6 +234,7 @@ public class ImageController {
      * <p>
      * 目录容量超限时在派发任务前就失败（见 {@code assertDirCapacity}），前端点「确定」即收到提示。
      */
+    @Log("镜像-导出")
     @HasPermission("image:export")
     @PostMapping("export/start")
     public AjaxResult exportStart(String imageUrl, String tag) {
@@ -276,8 +245,6 @@ public class ImageController {
 
         String logId = "export-" + RandomUtil.randomString(16);
         imageExportRegistry.register(logId, imageUrl, tag);
-        taskLogService.start(logId, SysTaskLog.TYPE_IMAGE_EXPORT,
-                "导出镜像 " + imageUrl + ":" + tag, "image:export", taskLogService.currentTriggerUser());
         imageExportService.export(logId, imageUrl, tag);
         return AjaxResult.ok().data(logId).msg("导出已开始");
     }
@@ -363,6 +330,7 @@ public class ImageController {
      * <p>
      * 镜像名与版本可留空，此时沿用 tar 内的 RepoTags；指定镜像名时归档里只能有一个镜像。
      */
+    @Log("镜像-导入")
     @HasPermission("image:import")
     @PostMapping("import/start")
     public AjaxResult importStart(@RequestParam("file") MultipartFile file,
@@ -392,8 +360,6 @@ public class ImageController {
         }
 
         imageImportRegistry.register(logId);
-        taskLogService.start(logId, SysTaskLog.TYPE_IMAGE_IMPORT,
-                "导入镜像归档 " + StrUtil.sub(filename, 0, 120), "image:import", taskLogService.currentTriggerUser());
         imageImportService.importTar(logId, target, registryId, name, version);
         return AjaxResult.ok().data(logId).msg("已开始导入");
     }
@@ -408,9 +374,8 @@ public class ImageController {
     }
 
     private void assertImageAccessible(String imageUrl) {
-        Image image = service.findByImageUrl(imageUrl);
+        Image image = service.findAccessibleByImageUrl(imageUrl);
         Assert.notNull(image, "镜像不存在");
-        OrgAccessTool.assertAccess(image.getSysOrg());
     }
 
     /**
@@ -433,6 +398,7 @@ public class ImageController {
         return StrUtil.blankToDefault(name, "image");
     }
 
+    @Log("镜像-删除")
     @HasPermission("image:delete")
     @RequestMapping("delete")
     public AjaxResult delete(String id) {
@@ -445,10 +411,7 @@ public class ImageController {
     }
 
     private Image assertImageAccess(String id) {
-        Image image = service.findById(id).orElse(null);
-        Assert.notNull(image, "镜像不存在");
-        OrgAccessTool.assertAccess(image.getSysOrg());
-        return image;
+        return service.requireAccessibleImage(id);
     }
 
 }

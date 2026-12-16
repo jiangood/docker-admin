@@ -5,12 +5,17 @@ import cn.hutool.extra.spring.SpringUtil;
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.command.CreateContainerCmd;
 import com.github.dockerjava.api.command.CreateContainerResponse;
+import com.github.dockerjava.api.command.ExecCreateCmdResponse;
+import com.github.dockerjava.api.command.InspectContainerResponse;
+import com.github.dockerjava.api.command.InspectExecResponse;
+import com.github.dockerjava.core.command.ExecStartResultCallback;
 import com.github.dockerjava.api.command.InspectContainerResponse;
 import com.github.dockerjava.api.command.InspectContainerResponse.Mount;
 import com.github.dockerjava.api.exception.NotFoundException;
 import com.github.dockerjava.api.model.*;
 import io.github.jiangood.docker.admin.BuildSuccessEvent;
 import io.github.jiangood.docker.admin.config.DockerSettings;
+import io.github.jiangood.docker.admin.dao.AppConfigVersionRepository;
 import io.github.jiangood.docker.admin.dao.AppRepository;
 import io.github.jiangood.docker.admin.dao.DeployLogRepository;
 import io.github.jiangood.docker.admin.dao.HostRepository;
@@ -18,6 +23,7 @@ import io.github.jiangood.docker.admin.dto.ContainerVo;
 import io.github.jiangood.docker.admin.dto.ConvertToAppVo;
 import io.github.jiangood.docker.admin.dto.ImageConfigMetaVo;
 import io.github.jiangood.docker.admin.entity.App;
+import io.github.jiangood.docker.admin.entity.AppConfigVersion;
 import io.github.jiangood.docker.admin.entity.BuildLog;
 import io.github.jiangood.docker.admin.entity.DeployLog;
 import io.github.jiangood.docker.admin.entity.DeployTrigger;
@@ -25,12 +31,12 @@ import io.github.jiangood.docker.admin.entity.Host;
 import io.github.jiangood.docker.admin.entity.ImageTag;
 import io.github.jiangood.docker.admin.entity.Project;
 import io.github.jiangood.docker.admin.util.ImageUrlUtils;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
 import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
 import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
 import io.github.jiangood.docker.sdk.engine.DefaultCallback;
 import io.github.jiangood.docker.sdk.engine.DockerClientManager;
 import io.github.jiangood.openadmin.framework.data.BaseService;
+import io.github.jiangood.openadmin.framework.data.specification.Spec;
 import io.github.jiangood.openadmin.modules.logviewer.config.FileLogConfig;
 import io.github.jiangood.openadmin.util.BusinessException;
 import io.github.jiangood.openadmin.util.JsonTool;
@@ -41,7 +47,6 @@ import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
 import org.springframework.beans.BeanUtils;
 import org.springframework.context.event.EventListener;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.Assert;
@@ -51,7 +56,6 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import io.github.jiangood.openadmin.modules.task.service.SysTaskLogService;
 
 @Service
 @Slf4j
@@ -102,10 +106,42 @@ public class AppService extends BaseService<App> {
     FileLogConfig fileLogConfig;
 
     @Resource
-    TaskLogRegistry taskLogRegistry;
+    TaskRunner taskRunner;
 
     @Resource
-    SysTaskLogService taskLogService;
+    DeploymentBackupSupport deployBackupSupport;
+
+    @Resource
+    AppConfigVersionRepository appConfigVersionRepository;
+
+    /**
+     * 应用分页查询：组织数据范围条件在服务层统一追加。
+     */
+    public org.springframework.data.domain.Page<App> pageApps(String searchText, String hostId, String orgId,
+            org.springframework.data.domain.Pageable pageable) {
+        Spec<App> q = Spec.of();
+        if (StrUtil.isNotBlank(searchText)) {
+            q.orLike(searchText, "host.name", App.Fields.name, App.Fields.tag, App.Fields.remark);
+        }
+        if (StrUtil.isNotBlank(hostId)) {
+            q.eq("host.id", hostId);
+        }
+        if (StrUtil.isNotBlank(orgId)) {
+            q.eq("sysOrg.id", orgId);
+        }
+        io.github.jiangood.docker.base.OrgAccessTool.applyScope(q);
+        return appRepository.findAll(q, pageable);
+    }
+
+    /**
+     * 按 id 读取应用并校验组织数据权限。
+     */
+    public App requireAccessibleApp(String id) {
+        App app = appRepository.findById(id).orElse(null);
+        Assert.notNull(app, "应用不存在");
+        io.github.jiangood.docker.base.OrgAccessTool.assertAccess(app.getSysOrg());
+        return app;
+    }
 
     /**
      * 保存应用：新建走 create，编辑走 update。
@@ -543,66 +579,122 @@ public class AppService extends BaseService<App> {
         return labels;
     }
 
-    @Async
+    /**
+     * 提交部署任务。部署互斥锁在请求线程同步获取：同一应用正在部署时直接拒绝，
+     * 避免多个 @Async 部署线程同时操作同一个应用。
+     */
     public void deploy(App app) {
-        doDeploy(app, false, DeployTrigger.MANUAL);
+        deploy(app, false, DeployTrigger.MANUAL);
     }
 
-    @Async
     public void deploy(App app, boolean forcePull) {
-        doDeploy(app, forcePull, DeployTrigger.MANUAL);
+        deploy(app, forcePull, DeployTrigger.MANUAL);
     }
 
-    @Async
     public void deploy(App app, boolean forcePull, DeployTrigger trigger) {
-        doDeploy(app, forcePull, trigger);
+        Assert.notNull(app, "应用不存在");
+        String appId = app.getId();
+        Assert.hasText(appId, "应用不存在");
+        if (!tryAcquireDeploy(appId)) {
+            throw new BusinessException("应用「" + StrUtil.blankToDefault(app.getName(), appId)
+                    + "」正在部署中，请等待本次部署结束");
+        }
+        try {
+            dispatchDeployLocked(app, forcePull, trigger, null);
+        } catch (RuntimeException e) {
+            releaseDeploy(appId);
+            throw e;
+        }
+    }
+
+    /**
+     * 调用方已持有部署锁（deployingList 中已登记该应用 id）。
+     * 先在请求线程落盘部署记录，再提交给统一长任务执行器异步执行。
+     */
+    private void dispatchDeployLocked(App app, boolean forcePull, DeployTrigger trigger, Host migrationTargetHost) {
+        Assert.notNull(app, "应用不存在");
+        String appId = app.getId();
+        Assert.hasText(appId, "应用不存在");
+
+        // 保存应用最新字段（例如自动部署时更新的 imageTag），并重新加载关联对象
+        app.setUpdateTime(LocalDateTime.now());
+        appRepository.save(app);
+        App latest = appRepository.findById(appId)
+                .orElseThrow(() -> new BusinessException("应用不存在"));
+
+        DeployLog deployLog = new DeployLog();
+        deployLog.setAppId(latest.getId());
+        deployLog.setAppName(latest.getName());
+        deployLog.setImageTag(latest.getImageTag());
+        deployLog.setTriggerType(trigger == null ? DeployTrigger.MANUAL : trigger);
+        DeployLog savedLog = deployLogRepository.saveAndFlush(deployLog);
+
+        try {
+            taskRunner.submit(savedLog.getId(), SysTaskLog.TYPE_DEPLOY,
+                    latest.getName() + " · 部署", "app:view",
+                    () -> doDeploy(latest, forcePull, trigger, migrationTargetHost, savedLog));
+        } catch (RuntimeException e) {
+            // 任务未能进入执行器：部署记录补成失败终态，调用方会释放部署锁
+            try {
+                savedLog.setSuccess(false);
+                savedLog.setCompleteTime(LocalDateTime.now());
+                deployLogRepository.save(savedLog);
+            } catch (Exception ex) {
+                log.warn("保存部署失败记录时出错，deployLogId={} {}", savedLog.getId(), ex.getMessage());
+            }
+            throw e;
+        }
+    }
+
+    private boolean tryAcquireDeploy(String appId) {
+        return StrUtil.isNotBlank(appId) && deployingList.add(appId);
+    }
+
+    private void releaseDeploy(String appId) {
+        if (StrUtil.isNotBlank(appId)) {
+            deployingList.remove(appId);
+        }
     }
 
     /**
      * 部署应用。
+     * <p>
+     * 调用方必须先通过 deploy / migrateApp 获取部署锁（{@link #tryAcquireDeploy(String)}），
+     * 本方法在 finally 中释放锁。
      *
-     * @param forcePull 是否强制从仓库拉取镜像；为 false 时若本地已存在同名镜像则跳过拉取，直接使用本地镜像。
-     *                  但 {@code latest} 是可变标签，本地同名镜像无法证明是最新内容，因此总是重新拉取
-     * @param trigger   本次部署的触发方式，仅用于写部署记录，便于在「部署日志」里区分来源
+     * @param forcePull           是否强制从仓库拉取镜像；为 false 时若本地已存在同名镜像则跳过拉取，直接使用本地镜像。
+     *                            但 {@code latest} 是可变标签，本地同名镜像无法证明是最新内容，因此总是重新拉取
+     * @param trigger             本次部署的触发方式，仅用于写部署记录，便于在「部署日志」里区分来源
+     * @param migrationTargetHost 非空表示迁移部署：新容器先部署到目标主机，成功后再切换应用的主机归属并清理原主机容器
      */
-    private void doDeploy(App app, boolean forcePull, DeployTrigger trigger) {
-        Assert.notNull(app, "应用不存在");
-        // 用局部变量保存 id：下面重新加载应用时 app 可能为 null，
-        // finally 里再用 app.getId() 会 NPE，导致「部署中」标记永远清不掉
-        String appId = app.getId();
-        deployingList.add(appId);
+    private void doDeploy(App app, boolean forcePull, DeployTrigger trigger, Host migrationTargetHost,
+            DeployLog deployLog) throws Exception {
+        String appId = app == null ? null : app.getId();
+        boolean migration = migrationTargetHost != null;
         DockerClient client = null;
-        DeployLog deployLog = null;
-        // saveAndFlush 抛异常时实体的 id 已被 @PrePersist 填好，不能再用 isNew() 判断是否落库
-        boolean logSaved = false;
         boolean success = false;
         String error = null;
+        // 失败回滚用：已创建的新容器与已停止/改名的旧容器
+        String newContainerId = null;
+        List<DeploymentBackupSupport.Backup> backups = new ArrayList<>();
         try {
-            // 每次部署落一条独立记录，并以其 id 作为日志文件名：前端「部署日志」按部署记录
-            // 列表展示，各次部署的日志互不混在一起（不再用 appId 绑定日志文件）。
-            app.setUpdateTime(LocalDateTime.now());
-            appRepository.save(app);
-            app = appRepository.findById(app.getId()).orElse(null); // 确保关联对象都取出来
+            Assert.notNull(app, "应用不存在");
+            Assert.hasText(appId, "应用不存在");
 
-            deployLog = new DeployLog();
-            deployLog.setAppId(app.getId());
-            deployLog.setAppName(app.getName());
-            deployLog.setImageTag(app.getImageTag());
-            deployLog.setTriggerType(trigger == null ? DeployTrigger.MANUAL : trigger);
-            // saveAndFlush：立即拿到底层生成的 id，绑定日志文件时才有值（与 BuildLogService.saveLog 一致）
-            deployLog = deployLogRepository.saveAndFlush(deployLog);
-            logSaved = true;
+            // 任务线程内重新加载应用，确保拿到最新配置与关联对象
+            app = appRepository.findById(appId).orElse(null);
+            Assert.notNull(app, "应用不存在");
 
-            // 登记通用任务记录（logId 即部署记录 id），任务中心可统一查看与回放日志
-            taskLogService.start(deployLog.getId(), SysTaskLog.TYPE_DEPLOY,
-                    deployLog.getAppName() + " · 部署", "app:view", taskLogService.currentTriggerUser());
+            Host oldHost = app.getHost();
+            // 迁移部署在成功前不修改数据库中的主机归属，这里用目标主机执行所有 docker 操作
+            final Host host = migration ? migrationTargetHost : app.getHost();
+            Assert.notNull(host, "应用未绑定主机");
 
-            TaskLog.bind("task/" + deployLog.getId());
-            // 登记为运行中的任务：前端「部署日志」用 WebSocket 实时 tail 本文件，
-            // 未登记时 WS 会立刻判定任务已结束并断开（与构建一致）。
-            taskLogRegistry.start(deployLog.getId());
-            fileLog.info("部署阶段开始");
-            Host host = app.getHost();
+            if (migration) {
+                fileLog.info("迁移部署阶段开始，原主机：{}，目标主机：{}", oldHost.getName(), host.getName());
+            } else {
+                fileLog.info("部署阶段开始");
+            }
 
             // 镜像：tag 为空时按 latest 处理
             String tag = StrUtil.blankToDefault(app.getImageTag(), LATEST_TAG);
@@ -642,34 +734,14 @@ public class AppService extends BaseService<App> {
             List<String> portSpecs = portsFromConfig(cfg);
             List<String> volumePaths = volumesFromConfig(cfg);
 
-
-            List<Container> containers = getContainer(app, client);
-
-
-            for (Container container : containers) {
-                fileLog.info("容器状态 {}", container.getState());
-                String oldContainerId = container.getId();
-                if (container.getState().equals("running")) {
-                    fileLog.info("停止容器{}", container.getNames());
-                    // 宽限期来自「系统参数 - 容器运行」，默认 60 秒（docker-java 不传时写死 10 秒）
-                    int stopGraceSeconds = dockerSettings.graceSeconds();
-                    dockerManager.callWithTimeout(dockerSettings.budget(), "停止容器 " + oldContainerId, () -> {
-                        dc.stopContainerCmd(oldContainerId).withTimeout(stopGraceSeconds).exec();
-                        return null;
-                    });
-                }
-                fileLog.info("删除容器{}", container.getNames());
-                dockerManager.callWithTimeout(CONTAINER_REMOVE_TIMEOUT, "删除容器 " + oldContainerId, () -> {
-                    dc.removeContainerCmd(oldContainerId).exec();
-                    return null;
-                });
-            }
-
-
+            // 先把新容器的完整配置准备好（包含端口解析、目录探测），再碰旧容器；
+            // 这样配置错误不会导致旧容器已经被停/删。
             HostConfig hostConfig = new HostConfig();
 
             // 网络、 端口
             List<ExposedPort> exposedPorts = new ArrayList<>();
+            boolean hasPublishedPorts = false;
+            String configuredNetworkMode = StrUtil.blankToDefault(cfg.getNetworkMode(), "bridge");
             {
                 if (StrUtil.isNotBlank(cfg.getNetworkMode())) {
                     hostConfig.withNetworkMode(cfg.getNetworkMode());
@@ -686,6 +758,7 @@ public class AppService extends BaseService<App> {
                         App.PortBinding binding = findPortBinding(cfg, e);
                         if (binding != null && binding.getPublicPort() != null) {
                             ports.bind(e, Ports.Binding.bindPort(binding.getPublicPort()));
+                            hasPublishedPorts = true;
                         }
                     }
 
@@ -784,9 +857,26 @@ public class AppService extends BaseService<App> {
 
 
             fileLog.info("主机配置{}", hostConfig.getBinds());
+
+            // 无公网端口映射（bridge 且未发布端口）时可以先起新容器并做健康检查，再切换旧容器（滚动部署）；
+            // 有公网端口时无法同时占用同一宿主端口，仍走「停旧 → 建新」并在失败时回滚旧容器。
+            List<Container> containers = getContainer(app, client);
+            boolean rollingStart = !hasPublishedPorts
+                    && ("bridge".equalsIgnoreCase(configuredNetworkMode) || StrUtil.isBlank(cfg.getNetworkMode()));
+            String containerName = app.getName();
+            if (rollingStart) {
+                containerName = "rollout-" + StrUtil.subPre(appId, 8) + "-"
+                        + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+                fileLog.info("未发布公网端口，采用先启动新容器再切换的滚动部署方式");
+            } else {
+                // 旧容器暂不删除：先停止并改名为备份（释放容器名与端口），新容器启动成功后再清理。
+                // 新容器创建/启动失败时，删除新容器并把旧容器改回原名、恢复运行。
+                deployBackupSupport.backup(client, containers, appId, backups, fileLog);
+            }
+
             CreateContainerCmd containerCmd = client.createContainerCmd(image);
             containerCmd
-                    .withName(app.getName())
+                    .withName(containerName)
                     .withLabels(labels)
                     .withHostConfig(hostConfig)
                     .withExposedPorts(exposedPorts) // 使用应用配置中的端口
@@ -805,6 +895,7 @@ public class AppService extends BaseService<App> {
             fileLog.info("创建容器{}", response);
 
             String containerId = response.getId();
+            newContainerId = containerId;
 
             // 先打日志再启动：宿主机存储卡住时 start 不会返回，日志停在哪一步就是卡在哪一步
             fileLog.info("开始启动容器 {}", containerId);
@@ -819,17 +910,64 @@ public class AppService extends BaseService<App> {
                         + "请登录宿主机检查该目录所在存储（如 NFS 挂载）与 docker 状态", e);
             }
 
-
             fileLog.info("启动容器");
-            fileLog.info("部署阶段结束");
+
+            // 配置了健康检查命令时，新容器启动后先验证，失败会抛出并由 catch 回滚到旧容器
+            runHealthCheck(dc, containerId, cfg);
+
+            if (rollingStart) {
+                // 新容器已健康：停止并备份旧容器，再把新容器改回应用正式名称
+                deployBackupSupport.backup(client, containers, appId, backups, fileLog);
+                final String officialName = app.getName();
+                fileLog.info("新容器切换为正式名称 {}", officialName);
+                dockerManager.callWithTimeout(CONTAINER_REMOVE_TIMEOUT, "重命名新容器 " + containerId, () -> {
+                    dc.renameContainerCmd(containerId).withName(officialName).exec();
+                    return null;
+                });
+            }
+
+            // 目标主机新容器已启动后再切换数据库归属，避免未部署成功就改掉 app.host
+            if (migration) {
+                App latest = appRepository.findById(appId)
+                        .orElseThrow(() -> new IllegalStateException("应用不存在"));
+                latest.setHost(migrationTargetHost);
+                latest.setUpdateTime(LocalDateTime.now());
+                appRepository.saveAndFlush(latest);
+                app.setHost(migrationTargetHost);
+            }
+
+            // 新容器已经启动并完成必要的主机归属切换，本次部署视为成功；后续旧容器清理均为尽力而为。
             success = true;
+            recordConfigVersion(app, trigger, tag);
+
+            if (migration) {
+                fileLog.info("应用已切换到目标主机：{}", migrationTargetHost.getName());
+            }
+
+            // 新容器已运行，清理目标主机上的旧容器备份；清理失败不推翻本次部署，只记录告警。
+            deployBackupSupport.removeBackups(client, backups, fileLog);
+            backups.clear();
+
+            // 迁移成功后清理原主机上的旧容器（清理失败不影响迁移结果，日志中会保留痕迹）
+            if (migration && oldHost != null && !oldHost.getId().equals(migrationTargetHost.getId())) {
+                removeContainersOnHostQuietly(oldHost, app);
+            }
+
+            fileLog.info("部署阶段结束");
         } catch (Exception e) {
-            error = e.getMessage();
+            error = StrUtil.blankToDefault(e.getMessage(), "部署失败");
             fileLog.error("部署失败", e);
+            if (!success) {
+                // 回滚：先删掉本次创建的新容器，再把旧容器改回原名并恢复运行
+                if (StrUtil.isNotBlank(newContainerId) && client != null) {
+                    deployBackupSupport.removeQuietly(client, newContainerId, "本次创建的新容器", fileLog);
+                }
+                if (client != null && !backups.isEmpty()) {
+                    deployBackupSupport.restore(client, backups, fileLog);
+                }
+            }
         } finally {
-            // 先收尾数据库记录，再用内层 try/finally 保证「部署中」标记无论记录成败都会清掉。
-            // 之前记录保存失败会在 finally 里再次抛出，后面的 remove 永远执行不到，
-            // 应用会一直卡在「部署中」。
+            // 各收尾步骤互相隔离，保证某一步失败不会导致部署标记永远停在运行中。
             try {
                 // 部署成功说明新容器已经写入平台标签，接管容器 id 不再需要
                 if (success) {
@@ -843,24 +981,175 @@ public class AppService extends BaseService<App> {
                         log.warn("清理应用 {} 的接管容器 id 失败", appId, e);
                     }
                 }
-                if (logSaved) {
+                if (deployLog != null) {
                     deployLog.setSuccess(success);
                     deployLog.setCompleteTime(LocalDateTime.now());
-                    deployLogRepository.save(deployLog);
-                    // 先写任务记录再标记结束：日志 WS 断开后前端刷新任务列表即可拿到终态
-                    taskLogService.finish(deployLog.getId(), success, error);
-                    // 标记任务结束：前端 WS 收到后补发剩余内容并断开
-                    taskLogRegistry.finish(deployLog.getId());
+                    try {
+                        deployLogRepository.save(deployLog);
+                    } catch (Exception e) {
+                        log.error("保存部署记录失败，appId={}，deployLogId={}", appId, deployLog.getId(), e);
+                    }
                 }
-            } catch (Exception e) {
-                log.error("记录部署结果失败，应用 {} 的这次部署没有写入部署记录", appId, e);
             } finally {
                 IOUtils.closeQuietly(client);
-                deployingList.remove(appId);
-                TaskLog.unbind();
+                releaseDeploy(appId);
             }
         }
+        if (!success) {
+            throw new IllegalStateException(error);
+        }
+    }
 
+    /**
+     * 迁移成功后清理原主机上的旧容器。仅记录日志，失败不影响迁移结果。
+     */
+    private void removeContainersOnHostQuietly(Host host, App app) {
+        DockerClient oldClient = null;
+        try {
+            oldClient = getClient(host, app.getImageUrl());
+            List<Container> oldContainers = getContainer(app, oldClient);
+            if (oldContainers.isEmpty()) {
+                fileLog.info("原主机 {} 未找到旧容器，跳过清理", host.getName());
+                return;
+            }
+            int stopGraceSeconds = dockerSettings.graceSeconds();
+            for (Container container : oldContainers) {
+                fileLog.info("清理原主机 {} 上的旧容器 {}", host.getName(), container.getNames());
+                if ("running".equals(container.getState())) {
+                    try {
+                        DockerClient finalOldClient = oldClient;
+                        dockerManager.callWithTimeout(dockerSettings.budget(), "停止原主机旧容器 " + container.getId(), () -> {
+                            finalOldClient.stopContainerCmd(container.getId()).withTimeout(stopGraceSeconds).exec();
+                            return null;
+                        });
+                    } catch (Exception e) {
+                        fileLog.warn("停止原主机旧容器 {} 失败：{}", container.getId(), e.getMessage());
+                    }
+                }
+                deployBackupSupport.removeQuietly(oldClient, container.getId(), "原主机旧容器", fileLog);
+            }
+        } catch (Exception e) {
+            fileLog.warn("迁移成功但清理原主机 {} 的旧容器失败，请手工清理：{}", host.getName(), e.getMessage());
+        } finally {
+            IOUtils.closeQuietly(oldClient);
+        }
+    }
+
+    /**
+     * 容器内健康检查：执行配置的命令，退出码 0 视为健康；
+     * 在 timeout 秒内轮询重试，超时或非 0 抛出异常触发部署回滚。
+     */
+    private void runHealthCheck(DockerClient client, String containerId, App.AppConfig cfg) {
+        String healthCmd = StrUtil.trim(cfg.getHealthCheckCmd());
+        if (StrUtil.isBlank(healthCmd)) {
+            return;
+        }
+        int timeoutSeconds = cfg.getHealthCheckTimeoutSeconds() == null
+                ? 30 : Math.max(1, cfg.getHealthCheckTimeoutSeconds());
+        long deadline = System.currentTimeMillis() + timeoutSeconds * 1000L;
+        fileLog.info("开始健康检查（最长 {} 秒）：{}", timeoutSeconds, healthCmd);
+        String lastReason = null;
+        while (true) {
+            try {
+                ExecCreateCmdResponse exec = client.execCreateCmd(containerId)
+                        .withCmd("sh", "-c", healthCmd)
+                        .withAttachStdout(true)
+                        .withAttachStderr(true)
+                        .exec();
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                ExecStartResultCallback callback = new ExecStartResultCallback(out, out);
+                client.execStartCmd(exec.getId()).exec(callback);
+                boolean completed = callback.awaitCompletion(Math.min(15, timeoutSeconds), java.util.concurrent.TimeUnit.SECONDS);
+                if (!completed) {
+                    try {
+                        callback.close();
+                    } catch (java.io.IOException ignored) {
+                        // 忽略关闭流失败，下一轮会重新执行健康检查
+                    }
+                    lastReason = "健康检查命令执行超时";
+                } else {
+                    InspectExecResponse inspect = client.inspectExecCmd(exec.getId()).exec();
+                    Integer exit = inspect.getExitCode();
+                    if (exit != null && exit == 0) {
+                        fileLog.info("健康检查通过");
+                        return;
+                    }
+                    lastReason = "exit=" + exit + " output="
+                            + StrUtil.trim(out.toString(java.nio.charset.StandardCharsets.UTF_8));
+                }
+            } catch (Exception e) {
+                lastReason = e.getMessage();
+            }
+            if (System.currentTimeMillis() >= deadline) {
+                throw new IllegalStateException("健康检查失败（超过 " + timeoutSeconds + " 秒）："
+                        + healthCmd + "；" + StrUtil.blankToDefault(lastReason, ""));
+            }
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("健康检查被中断", e);
+            }
+        }
+    }
+
+    /**
+     * 部署成功后记录一份配置版本快照，用于查看历史与一键回滚。
+     */
+    private void recordConfigVersion(App app, DeployTrigger trigger, String imageTag) {
+        try {
+            List<AppConfigVersion> history =
+                    appConfigVersionRepository.findByAppIdOrderByVersionNoAsc(app.getId());
+            int nextVersion = history.isEmpty() || history.get(history.size() - 1).getVersionNo() == null
+                    ? 1 : history.get(history.size() - 1).getVersionNo() + 1;
+            AppConfigVersion version = new AppConfigVersion();
+            version.setAppId(app.getId());
+            version.setVersionNo(nextVersion);
+            version.setAppName(app.getName());
+            version.setImageUrl(app.getImageUrl());
+            version.setImageTag(StrUtil.isNotBlank(imageTag) ? imageTag : app.getImageTag());
+            version.setTriggerType(trigger == null ? DeployTrigger.MANUAL.name() : trigger.name());
+            version.setConfigJson(JsonTool.toJson(app.getConfig()));
+            appConfigVersionRepository.save(version);
+        } catch (Exception e) {
+            log.warn("保存应用 {} 配置版本失败: {}", app.getId(), e.getMessage());
+        }
+    }
+
+    /**
+     * 应用配置版本历史，最新在前。
+     */
+    public List<AppConfigVersion> listConfigVersions(String appId) {
+        return appConfigVersionRepository.findByAppIdOrderByVersionNoDesc(appId);
+    }
+
+    /**
+     * 回滚到指定配置版本：恢复该版本的镜像 tag 与容器配置，并触发一次重新部署。
+     */
+    public App rollbackToVersion(String appId, String versionId) {
+        App app = requireApp(appId);
+        AppConfigVersion version = appConfigVersionRepository.findById(versionId).orElse(null);
+        Assert.notNull(version, "配置版本不存在");
+        Assert.isTrue(appId.equals(version.getAppId()), "配置版本不属于该应用");
+        if (!tryAcquireDeploy(appId)) {
+            throw new BusinessException("应用「" + app.getName() + "」正在部署中，请等待本次部署结束");
+        }
+        try {
+            if (StrUtil.isNotBlank(version.getImageTag())) {
+                app.setImageTag(version.getImageTag());
+            }
+            if (StrUtil.isNotBlank(version.getConfigJson())) {
+                App.AppConfig cfg = JsonTool.jsonToBean(version.getConfigJson(), App.AppConfig.class);
+                normalizeConfig(cfg);
+                app.setConfig(cfg);
+            }
+            App saved = appRepository.save(app);
+            dispatchDeployLocked(saved, false, DeployTrigger.ROLLBACK, null);
+            return saved;
+        } catch (RuntimeException e) {
+            releaseDeploy(appId);
+            throw e;
+        }
     }
 
     /**
@@ -901,7 +1190,9 @@ public class AppService extends BaseService<App> {
     }
 
     public void stop(String id) {
+        assertNotDeploying(id);
         App app = appRepository.findById(id).orElse(null);
+        Assert.notNull(app, "应用不存在");
 
         DockerClient client = dockerManager.getClient(app.getHost());
         try {
@@ -921,7 +1212,9 @@ public class AppService extends BaseService<App> {
 
 
     public void start(String id) {
+        assertNotDeploying(id);
         App app = appRepository.findById(id).orElse(null);
+        Assert.notNull(app, "应用不存在");
 
         DockerClient client = dockerManager.getClient(app.getHost());
         try {
@@ -938,18 +1231,32 @@ public class AppService extends BaseService<App> {
     public App rename(String appId, String newName) {
         App app = appRepository.findById(appId).orElse(null);
         Assert.notNull(app, "app不存在");
+        Assert.hasText(newName, "新名称不能为空");
+        newName = newName.trim();
         //判断名字是否相同进行部署
         if (newName.equals(app.getName())) {
             return app;
         }
-        // 改名会重建容器
-        this.deleteContainer(app);
-        app.setName(newName);
-        App saved = appRepository.save(app);
+        if (!tryAcquireDeploy(appId)) {
+            throw new BusinessException("应用「" + app.getName() + "」正在部署中，请等待本次部署结束");
+        }
+        try {
+            // 改名会重建容器（旧容器名/标签与新名称不一致，先删除旧容器再按新名称部署）
+            this.deleteContainer(app);
+            app.setName(newName);
+            App saved = appRepository.save(app);
+            dispatchDeployLocked(app, false, DeployTrigger.RENAME, null);
+            return saved;
+        } catch (RuntimeException e) {
+            releaseDeploy(appId);
+            throw e;
+        }
+    }
 
-        this.deploy(app, false, DeployTrigger.RENAME);
-
-        return saved;
+    private void assertNotDeploying(String appId) {
+        if (StrUtil.isNotBlank(appId) && deployingList.contains(appId)) {
+            throw new BusinessException("应用正在部署中，请等待本次部署结束");
+        }
     }
 
     /**
@@ -1026,8 +1333,10 @@ public class AppService extends BaseService<App> {
 
     @Transactional
     public void deleteApp(String id) {
+        assertNotDeploying(id);
         // 远程删除应用
         App app = appRepository.findById(id).orElse(null);
+        Assert.notNull(app, "应用不存在");
         deleteContainer(app);
 
         appRepository.deleteById(id);
@@ -1038,6 +1347,7 @@ public class AppService extends BaseService<App> {
      */
     @Transactional
     public void forceDeleteApp(String id) {
+        assertNotDeploying(id);
         deleteById(id);
     }
 
@@ -1055,12 +1365,19 @@ public class AppService extends BaseService<App> {
 
     public void updateAppVersion(String id, String tag, boolean forcePull) {
         Assert.hasLength(tag, "tag不能为空");
-        // 远程删除应用
         App app = appRepository.findById(id).orElse(null);
-        app.setImageTag(tag);
-        appRepository.save(app);
-
-        SpringUtil.getBean(getClass()).deploy(app, forcePull);
+        Assert.notNull(app, "应用不存在");
+        if (!tryAcquireDeploy(id)) {
+            throw new BusinessException("应用「" + app.getName() + "」正在部署中，请等待本次部署结束");
+        }
+        try {
+            app.setImageTag(tag);
+            appRepository.save(app);
+            dispatchDeployLocked(app, forcePull, DeployTrigger.MANUAL, null);
+        } catch (RuntimeException e) {
+            releaseDeploy(id);
+            throw e;
+        }
     }
 
     private void deleteContainer(App app) {
@@ -1293,7 +1610,12 @@ public class AppService extends BaseService<App> {
                 continue;
             }
             app.setImageTag(event.getTag());
-            $this.deploy(app, false, DeployTrigger.BUILD);
+            try {
+                $this.deploy(app, false, DeployTrigger.BUILD);
+            } catch (Exception e) {
+                // 某个应用正在部署中时跳过它，不影响同一镜像关联的其他应用
+                log.warn("构建成功后的自动部署跳过应用 {}：{}", app.getName(), e.getMessage());
+            }
         }
     }
 
@@ -1334,24 +1656,24 @@ public class AppService extends BaseService<App> {
     }
 
     /**
-     * 迁移应用：在原主机停止并移除容器，切换到目标主机后重新部署。
+     * 迁移应用：先在目标主机部署并启动新容器，成功后切换应用的主机归属并清理原主机旧容器。
+     * 部署失败时应用仍留在原主机，原主机容器保持不变。
      * 应用记录（id、名称、容器配置、镜像等）保持不变。
      */
     public App migrateApp(String appId, String hostId) {
         App app = requireApp(appId);
         Host host = requireHost(hostId);
         Assert.isTrue(!host.getId().equals(app.getHost().getId()), "目标主机与当前主机相同，无需迁移");
-
-        // 1. 在原主机停止并移除容器（此时 app.host 仍指向原主机）
-        deleteContainer(app);
-
-        // 2. 切换主机
-        app.setHost(host);
-        App saved = appRepository.save(app);
-
-        // 3. 在目标主机重新部署（通过代理调用，保证 @Async 生效）
-        SpringUtil.getBean(getClass()).deploy(saved, false, DeployTrigger.MIGRATE);
-        return saved;
+        if (!tryAcquireDeploy(appId)) {
+            throw new BusinessException("应用「" + app.getName() + "」正在部署中，请等待本次部署结束");
+        }
+        try {
+            dispatchDeployLocked(app, false, DeployTrigger.MIGRATE, host);
+        } catch (RuntimeException e) {
+            releaseDeploy(appId);
+            throw e;
+        }
+        return app;
     }
 
     /**

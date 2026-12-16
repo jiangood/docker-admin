@@ -1,7 +1,6 @@
 package io.github.jiangood.docker.admin.service;
 
 import cn.hutool.core.util.StrUtil;
-import cn.hutool.extra.spring.SpringUtil;
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.command.InspectContainerResponse;
 import com.github.dockerjava.api.command.InspectImageResponse;
@@ -20,7 +19,6 @@ import io.github.jiangood.docker.admin.dto.HostAgentVo;
 import io.github.jiangood.docker.admin.entity.Host;
 import io.github.jiangood.docker.admin.service.registry.RegistryV2Client;
 import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
-import io.github.jiangood.openadmin.modules.task.service.LongTaskRunner;
 import io.github.jiangood.docker.admin.util.AgentImageUtils;
 import io.github.jiangood.docker.admin.util.HostRootPolicy;
 import io.github.jiangood.docker.admin.util.ImageUrlUtils;
@@ -35,7 +33,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -103,7 +100,7 @@ public class HostAgentService {
     private RegistryService registryService;
 
     @Resource
-    private LongTaskRunner longTaskRunner;
+    private TaskRunner taskRunner;
 
     @Resource
     private TaskLogRegistry taskLogRegistry;
@@ -329,27 +326,17 @@ public class HostAgentService {
                         hostAgentConfigService.resolveImageTag(host.getId())));
 
         String title = host.getName() + " · " + action + "（" + root + "）";
-        String logId = longTaskRunner.start(TASK_TYPE, title, "host:list");
-        // 通过代理调用，保证 @Async 生效
-        SpringUtil.getBean(getClass()).deployAsync(logId, host.getId(), root, tag, recreate);
-        return logId;
-    }
-
-    /**
-     * 异步执行部署。参数在 {@link #startDeploy} 里已校验，这里只按 hostId 重新加载主机
-     * （调用线程传来的实体跨线程复用不安全）。
-     */
-    @Async
-    public void deployAsync(String logId, String hostId, String root, String tag, boolean recreate) {
-        longTaskRunner.execute(logId, () -> {
-            Host host = hostService.findById(hostId)
+        String hostId = host.getId();
+        // 参数在请求线程校验完毕，实际部署交给统一长任务执行器（有界线程池 + 任务记录/租约）
+        return taskRunner.submit(null, TASK_TYPE, title, "host:list", () -> {
+            Host latest = hostService.findById(hostId)
                     .orElseThrow(() -> new BusinessException("主机不存在或已删除"));
-            fileLog.info("开始部署主机 {} 的辅助容器", host.getName());
+            fileLog.info("开始部署主机 {} 的辅助容器", latest.getName());
             fileLog.info("镜像 tag: {}  挂载目录: {}", tag, root);
             if (recreate) {
                 fileLog.info("更新模式：按当前 tag 重新拉取镜像并重建容器");
             }
-            deploy(host, root, tag, recreate);
+            deploy(latest, root, tag, recreate);
             fileLog.info("辅助容器已就绪");
         });
     }

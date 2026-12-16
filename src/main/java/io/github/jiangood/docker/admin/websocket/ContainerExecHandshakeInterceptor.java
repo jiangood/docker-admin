@@ -2,6 +2,7 @@ package io.github.jiangood.docker.admin.websocket;
 
 import io.github.jiangood.docker.admin.entity.Host;
 import io.github.jiangood.docker.admin.service.HostService;
+import io.github.jiangood.docker.admin.service.OperationAuditService;
 import io.github.jiangood.docker.admin.util.ContainerPermTool;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +31,9 @@ public class ContainerExecHandshakeInterceptor implements HandshakeInterceptor {
 
     @Resource
     private HostService hostService;
+
+    @Resource
+    private OperationAuditService operationAuditService;
 
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
@@ -67,6 +71,8 @@ public class ContainerExecHandshakeInterceptor implements HandshakeInterceptor {
         attributes.put(ATTR_HOST_ID, hostId);
         attributes.put(ATTR_CONTAINER_ID, containerId);
         attributes.put(ATTR_SHELL, shell);
+        operationAuditService.record("容器控制台-打开",
+                "host=" + host.getName() + " (" + hostId + "), container=" + containerId + ", shell=" + shell);
         return true;
     }
 

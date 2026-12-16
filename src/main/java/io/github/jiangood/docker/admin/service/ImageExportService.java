@@ -7,6 +7,7 @@ import com.github.dockerjava.api.model.PullResponseItem;
 import io.github.jiangood.docker.admin.dto.ImageExportTaskView;
 import io.github.jiangood.docker.admin.entity.ImageTag;
 import io.github.jiangood.docker.admin.websocket.TaskLogHandshakeInterceptor;
+import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
 import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
 import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
 import io.github.jiangood.docker.sdk.engine.DefaultCallback;
@@ -15,7 +16,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
 
@@ -27,7 +27,6 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
-import io.github.jiangood.openadmin.modules.task.service.SysTaskLogService;
 
 /**
  * 镜像导出：从注册中心把镜像拉到本机 docker，再以 {@code docker save} 的 docker-archive 格式
@@ -81,89 +80,82 @@ public class ImageExportService {
 
     private final ImageTagService imageTagService;
 
+    private final TaskRunner taskRunner;
+
     @Resource
     TaskLogRegistry taskLogRegistry;
 
-    @Resource
-    SysTaskLogService taskLogService;
-
     /**
-     * 后台导出镜像。异常只写进导出日志（前端在日志里可见），不向上抛。
+     * 后台导出镜像。交给统一长任务执行器运行，异常写入任务日志并把任务记录标记为失败。
      * <p>
-     * 任务已由 {@link ImageExportRegistry} 登记，这里只负责结束时更新状态。
+     * 任务已由 {@link ImageExportRegistry} 登记，这里同时负责结束时更新导出状态。
      */
-    @Async
     public void export(String logId, String imageUrl, String tag) {
-        taskLogRegistry.start(logId);
-        TaskLog.bind("task/" + logId);
-
         String fullUrl = imageUrl + ":" + tag;
-        DockerClient client = null;
-        File target = null;
-        boolean success = false;
-        String error = null;
         try {
-            File dir = exportDir();
-            Assert.state(dir.isDirectory() || dir.mkdirs(), "导出目录不可用: " + dir.getAbsolutePath());
-            // 控制器派发前已在 assertDirCapacity 里回收过一次，这里是任务侧兜底，幂等
-            sweepExpired(dir);
+            taskRunner.submit(logId, SysTaskLog.TYPE_IMAGE_EXPORT, "导出镜像 " + fullUrl, "image:export", () -> {
+                DockerClient client = null;
+                File target = null;
+                boolean success = false;
+                try {
+                    File dir = exportDir();
+                    Assert.state(dir.isDirectory() || dir.mkdirs(), "导出目录不可用: " + dir.getAbsolutePath());
+                    // 控制器派发前已在 assertDirCapacity 里回收过一次，这里是任务侧兜底，幂等
+                    sweepExpired(dir);
 
-            target = new File(dir, logId + ".tar");
-            Assert.state(!target.exists(), "导出文件已存在，请重试");
+                    target = new File(dir, logId + ".tar");
+                    Assert.state(!target.exists(), "导出文件已存在，请重试");
 
-            fileLog.info("开始导出镜像 {}", fullUrl);
+                    fileLog.info("开始导出镜像 {}", fullUrl);
 
-            client = appService.getClient(null, imageUrl);
+                    client = appService.getClient(null, imageUrl);
 
-            // 探测本机镜像，顺带取回它的摘要（配置摘要，等于镜像 ID），用于判断能否跳过拉取。
-            // 不存在与探测失败都归为「摘要未知」，本次老实拉取，绝不做没有把握的跳过。
-            String localDigest = null;
-            try {
-                localDigest = client.inspectImageCmd(fullUrl).exec().getId();
-            } catch (Exception e) {
-                fileLog.debug("探测本机镜像 {} 失败：{}", fullUrl, e.getMessage());
-            }
+                    // 探测本机镜像，顺带取回它的摘要（配置摘要，等于镜像 ID），用于判断能否跳过拉取。
+                    // 不存在与探测失败都归为「摘要未知」，本次老实拉取，绝不做没有把握的跳过。
+                    String localDigest = null;
+                    try {
+                        localDigest = client.inspectImageCmd(fullUrl).exec().getId();
+                    } catch (Exception e) {
+                        fileLog.debug("探测本机镜像 {} 失败：{}", fullUrl, e.getMessage());
+                    }
 
-            String knownDigest = knownDigest(imageUrl, tag);
-            if (StrUtil.isNotBlank(localDigest) && StrUtil.isNotBlank(knownDigest) && knownDigest.equals(localDigest)) {
-                // 摘要一致即内容一致（配置摘要覆盖了 rootfs 各层的 diff_id），
-                // docker save 的结果与重新拉取完全相同，省掉一次注册中心往返
-                fileLog.info("本机已存在该镜像且摘要一致，跳过拉取");
-            } else {
-                if (StrUtil.isNotBlank(localDigest)) {
-                    fileLog.info("本机已存在该镜像，但摘要与登记不一致，仍从注册中心拉取");
+                    String knownDigest = knownDigest(imageUrl, tag);
+                    if (StrUtil.isNotBlank(localDigest) && StrUtil.isNotBlank(knownDigest) && knownDigest.equals(localDigest)) {
+                        // 摘要一致即内容一致（配置摘要覆盖了 rootfs 各层的 diff_id），
+                        // docker save 的结果与重新拉取完全相同，省掉一次注册中心往返
+                        fileLog.info("本机已存在该镜像且摘要一致，跳过拉取");
+                    } else {
+                        if (StrUtil.isNotBlank(localDigest)) {
+                            fileLog.info("本机已存在该镜像，但摘要与登记不一致，仍从注册中心拉取");
+                        }
+                        fileLog.info("从注册中心拉取镜像…");
+                        pull(client, imageUrl, tag, fullUrl);
+                        fileLog.info("拉取完成");
+                    }
+
+                    fileLog.info("生成归档（docker save，过程中仅上报字节数，无准确总量）…");
+                    long size = save(client, fullUrl, target);
+                    fileLog.info("归档完成：{}（{}）", target.getName(), FileUtil.readableFileSize(size));
+
+                    success = true;
+                    fileLog.info("导出完成，可以下载了");
+                } catch (Exception e) {
+                    // 进度日志面向用户，只给一行可读信息；堆栈留给后端排查
+                    fileLog.error("镜像导出失败: {}", e.getMessage());
+                    fileLog.debug("镜像导出失败详情", e);
+                    throw new IllegalStateException(StrUtil.blankToDefault(e.getMessage(), "镜像导出失败"), e);
+                } finally {
+                    if (!success && target != null) {
+                        FileUtil.del(target);
+                    }
+                    IOUtils.closeQuietly(client);
+                    exportRegistry.finish(logId,
+                            success ? ImageExportRegistry.Status.SUCCESS : ImageExportRegistry.Status.FAILED);
                 }
-                fileLog.info("从注册中心拉取镜像…");
-                pull(client, imageUrl, tag, fullUrl);
-                fileLog.info("拉取完成");
-            }
-
-            fileLog.info("生成归档（docker save，过程中仅上报字节数，无准确总量）…");
-            long size = save(client, fullUrl, target);
-            fileLog.info("归档完成：{}（{}）", target.getName(), FileUtil.readableFileSize(size));
-
-            success = true;
-            fileLog.info("导出完成，可以下载了");
-        } catch (Exception e) {
-            // 进度日志面向用户，只给一行可读信息；堆栈留给后端排查
-            error = e.getMessage();
-            fileLog.error("镜像导出失败: {}", e.getMessage());
-            fileLog.debug("镜像导出失败详情", e);
-        } finally {
-            if (!success && target != null) {
-                FileUtil.del(target);
-            }
-            IOUtils.closeQuietly(client);
-            // 先写库再结束任务：日志 WS 断开后前端刷新任务列表即可拿到终态
-            try {
-                taskLogService.finish(logId, success, error);
-            } catch (Exception ex) {
-                log.warn("写入任务记录失败: logId={} {}", logId, ex.getMessage());
-            }
-            TaskLog.unbind();
-            taskLogRegistry.finish(logId);
-            exportRegistry.finish(logId,
-                    success ? ImageExportRegistry.Status.SUCCESS : ImageExportRegistry.Status.FAILED);
+            });
+        } catch (RuntimeException e) {
+            exportRegistry.finish(logId, ImageExportRegistry.Status.FAILED);
+            throw e;
         }
     }
 

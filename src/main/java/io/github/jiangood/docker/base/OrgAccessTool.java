@@ -2,6 +2,7 @@ package io.github.jiangood.docker.base;
 
 import cn.hutool.core.collection.CollUtil;
 import io.github.jiangood.openadmin.framework.auth.LoginTool;
+import io.github.jiangood.openadmin.framework.data.specification.Spec;
 import io.github.jiangood.openadmin.modules.system.entity.SysOrg;
 import io.github.jiangood.openadmin.util.BusinessException;
 
@@ -40,5 +41,16 @@ public final class OrgAccessTool {
         if (!canAccess(org)) {
             throw new BusinessException("无权访问该数据");
         }
+    }
+
+    /**
+     * 给列表查询追加组织数据范围条件：未归属组织的数据 + 当前用户有权限的组织。
+     * 各业务 Service 的列表查询统一调用这里，避免 Controller 手写重复的 Spec 条件。
+     */
+    public static <T> void applyScope(Spec<T> query) {
+        query.or(qq -> {
+            qq.isNull("sysOrg.id");
+            qq.in("sysOrg.id", LoginTool.getOrgPermissions());
+        });
     }
 }

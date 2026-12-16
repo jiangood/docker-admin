@@ -109,6 +109,41 @@ public class DockerSettings {
                 DockerConfigKeys.MAX_CLI_SESSION_MAX_DETACHED_HOURS);
     }
 
+    public int taskLogRetentionDays() {
+        return readInt(DockerConfigKeys.TASK_LOG_RETENTION_DAYS,
+                DockerConfigKeys.DEFAULT_TASK_LOG_RETENTION_DAYS,
+                DockerConfigKeys.MIN_TASK_LOG_RETENTION_DAYS,
+                DockerConfigKeys.MAX_TASK_LOG_RETENTION_DAYS);
+    }
+
+    public int taskLogMaxMb() {
+        return readInt(DockerConfigKeys.TASK_LOG_MAX_MB,
+                DockerConfigKeys.DEFAULT_TASK_LOG_MAX_MB,
+                DockerConfigKeys.MIN_TASK_LOG_MAX_MB,
+                DockerConfigKeys.MAX_TASK_LOG_MAX_MB);
+    }
+
+    public int imageArchiveRetentionDays() {
+        return readInt(DockerConfigKeys.IMAGE_ARCHIVE_RETENTION_DAYS,
+                DockerConfigKeys.DEFAULT_IMAGE_ARCHIVE_RETENTION_DAYS,
+                DockerConfigKeys.MIN_IMAGE_ARCHIVE_RETENTION_DAYS,
+                DockerConfigKeys.MAX_IMAGE_ARCHIVE_RETENTION_DAYS);
+    }
+
+    public int imageArchiveMaxGb() {
+        return readInt(DockerConfigKeys.IMAGE_ARCHIVE_MAX_GB,
+                DockerConfigKeys.DEFAULT_IMAGE_ARCHIVE_MAX_GB,
+                DockerConfigKeys.MIN_IMAGE_ARCHIVE_MAX_GB,
+                DockerConfigKeys.MAX_IMAGE_ARCHIVE_MAX_GB);
+    }
+
+    public int diskWatermarkPercent() {
+        return readInt(DockerConfigKeys.DISK_WATERMARK_PERCENT,
+                DockerConfigKeys.DEFAULT_DISK_WATERMARK_PERCENT,
+                DockerConfigKeys.MIN_DISK_WATERMARK_PERCENT,
+                DockerConfigKeys.MAX_DISK_WATERMARK_PERCENT);
+    }
+
     private String readString(String key) {
         try {
             return StrUtil.trimToNull(sysConfigService.getString(key));

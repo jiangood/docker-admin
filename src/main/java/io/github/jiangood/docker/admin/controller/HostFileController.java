@@ -4,6 +4,7 @@ import io.github.jiangood.docker.admin.entity.Host;
 import io.github.jiangood.docker.admin.service.HostAgentConfigService;
 import io.github.jiangood.docker.admin.service.HostFileService;
 import io.github.jiangood.docker.admin.service.HostService;
+import io.github.jiangood.openadmin.framework.log.Log;
 import io.github.jiangood.openadmin.framework.perm.HasPermission;
 import io.github.jiangood.openadmin.util.dto.AjaxResult;
 import jakarta.annotation.Resource;
@@ -76,6 +77,7 @@ public class HostFileController {
     /**
      * 上传文件到挂载目录（或其中的子目录）。目标位置已有同名文件 / 目录时拒绝，不允许覆盖。
      */
+    @Log("主机文件-上传")
     @HasPermission("host:file")
     @PostMapping("upload")
     public AjaxResult upload(String hostId, String path, @RequestParam("file") MultipartFile file) throws IOException {

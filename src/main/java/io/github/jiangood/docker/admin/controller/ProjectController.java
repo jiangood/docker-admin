@@ -8,7 +8,7 @@ import io.github.jiangood.docker.admin.entity.Project;
 import io.github.jiangood.docker.admin.service.BuildLogService;
 import io.github.jiangood.docker.admin.service.ProjectService;
 import io.github.jiangood.docker.admin.util.BuildContextUtils;
-import io.github.jiangood.docker.base.OrgAccessTool;
+import io.github.jiangood.openadmin.framework.log.Log;
 import io.github.jiangood.openadmin.util.dto.AjaxResult;
 import io.github.jiangood.openadmin.util.dto.Option;
 import io.github.jiangood.openadmin.framework.data.specification.Spec;
@@ -43,31 +43,11 @@ public class ProjectController {
     @HasPermission("project:view")
     @RequestMapping("page")
     public AjaxResult page(String orgId, String searchText, @PageableDefault(direction = Sort.Direction.DESC, sort = {"updateTime"}) Pageable pageable) {
-        Spec<Project> q = buildQuery();
-        q.orLike(searchText, "name", "remark");
-
-        if (StrUtil.isNotEmpty(orgId)) {
-            q.eq("sysOrg.id", orgId);
-        }
-
-        Page<Project> page = this.service.findAll(q, pageable);
-        for (Project project : page) {
-            service.fillImageUrl(project);
-        }
-
+        Page<Project> page = this.service.pageProjects(orgId, searchText, pageable);
         return AjaxResult.ok().data(page);
     }
 
-    private Spec<Project> buildQuery() {
-        Spec<Project> q = Spec.of();
-        q.or(qq -> {
-            qq.isNull("sysOrg.id");
-            qq.in("sysOrg.id", LoginTool.getOrgPermissions());
-        });
-
-        return q;
-    }
-
+    @Log("项目-保存")
     @HasPermission("project:save")
     @PostMapping({"save"})
     public AjaxResult save(@RequestBody Project param, @RequestHeader("X-Body-Fields") List<String> updateFields) throws Exception {
@@ -88,6 +68,7 @@ public class ProjectController {
     }
 
 
+    @Log("项目-删除")
     @HasPermission("project:delete")
     @PostMapping({"delete"})
     public AjaxResult delete(String id) {
@@ -109,13 +90,11 @@ public class ProjectController {
      * 按 id 读取项目并校验组织数据权限，无权限时抛业务异常。
      */
     private Project assertProjectAccess(String id) {
-        Project project = service.findById(id).orElse(null);
-        Assert.notNull(project, "项目不存在");
-        OrgAccessTool.assertAccess(project.getSysOrg());
-        return project;
+        return service.requireAccessibleProject(id);
     }
 
 
+    @Log("项目-触发构建")
     @HasPermission("project:build")
     @RequestMapping("build")
     public AjaxResult build(BuildRequest buildRequest, @RequestParam String projectId, String buildHostId) throws IOException {
@@ -285,9 +264,7 @@ public class ProjectController {
     @HasPermission("project:view")
     @RequestMapping("options")
     public AjaxResult options() {
-        Spec<Project> q = buildQuery();
-
-        List<Project> list = service.findAll(q, Sort.by(Sort.Direction.DESC, "updateTime"));
+        List<Project> list = service.listAccessibleOptions();
 
         List<Option> options = new ArrayList<>();
         for (Project h : list) {

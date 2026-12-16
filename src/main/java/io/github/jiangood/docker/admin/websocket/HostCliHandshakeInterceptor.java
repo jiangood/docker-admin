@@ -2,6 +2,7 @@ package io.github.jiangood.docker.admin.websocket;
 
 import io.github.jiangood.docker.admin.entity.Host;
 import io.github.jiangood.docker.admin.service.HostService;
+import io.github.jiangood.docker.admin.service.OperationAuditService;
 import io.github.jiangood.docker.admin.util.ContainerPermTool;
 import io.github.jiangood.openadmin.framework.auth.LoginTool;
 import io.github.jiangood.openadmin.framework.config.security.LoginUser;
@@ -43,6 +44,9 @@ public class HostCliHandshakeInterceptor implements HandshakeInterceptor {
     @Resource
     private HostService hostService;
 
+    @Resource
+    private OperationAuditService operationAuditService;
+
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                    WebSocketHandler wsHandler, Map<String, Object> attributes) {
@@ -79,7 +83,9 @@ public class HostCliHandshakeInterceptor implements HandshakeInterceptor {
         attributes.put(ATTR_HOST_ID, hostId);
         attributes.put(ATTR_USER_ID, user.getId());
         // 不带令牌（旧前端 / 直接调用）时给一次性会话，不参与重连复用
-        attributes.put(ATTR_SESSION_TOKEN, token != null ? token : UUID.randomUUID().toString());
+        String sessionToken = token != null ? token : UUID.randomUUID().toString();
+        attributes.put(ATTR_SESSION_TOKEN, sessionToken);
+        operationAuditService.record("主机终端-打开", "host=" + host.getName() + " (" + hostId + "), session=" + sessionToken);
         return true;
     }
 

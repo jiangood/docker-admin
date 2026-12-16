@@ -61,11 +61,15 @@ public class DockerClientManager {
      * 用平台线程而不是虚拟线程：docker-java / OkHttp / JSch 内部大量 synchronized，虚拟线程会被固定到载体线程。
      * 任务在超时后会随客户端关闭而立即结束，因此不会长期占用线程。
      */
-    private static final ExecutorService CALL_EXECUTOR = Executors.newCachedThreadPool(r -> {
-        Thread thread = new Thread(r, "docker-call");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private static final ExecutorService CALL_EXECUTOR = new java.util.concurrent.ThreadPoolExecutor(
+            16, 64, 60L, TimeUnit.SECONDS,
+            new java.util.concurrent.LinkedBlockingQueue<>(200),
+            r -> {
+                Thread thread = new Thread(r, "docker-call");
+                thread.setDaemon(true);
+                return thread;
+            },
+            new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
 
 
     public DockerClient getClient(Host host) {
@@ -163,7 +167,9 @@ public class DockerClientManager {
      */
     public <T> T callWithTimeout(Host host, Duration timeout, Function<DockerClient, T> call) {
         AtomicReference<DockerClient> holder = new AtomicReference<>();
-        Future<T> future = CALL_EXECUTOR.submit(() -> {
+        Future<T> future;
+        try {
+            future = CALL_EXECUTOR.submit(() -> {
             DockerClient client = createClient(host, null);
             holder.set(client);
             try {
@@ -171,7 +177,10 @@ public class DockerClientManager {
             } finally {
                 IOUtils.closeQuietly(client);
             }
-        });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            throw new IllegalStateException("系统繁忙：docker 调用队列已满，请稍后重试", e);
+        }
 
         try {
             return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
@@ -201,7 +210,12 @@ public class DockerClientManager {
      * @param action 用于拼接错误消息的操作名，如「启动容器」
      */
     public <T> T callWithTimeout(Duration timeout, String action, Supplier<T> call) {
-        Future<T> future = CALL_EXECUTOR.submit(call::get);
+        Future<T> future;
+        try {
+            future = CALL_EXECUTOR.submit(call::get);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            throw new IllegalStateException("系统繁忙：docker 调用队列已满（" + action + "）", e);
+        }
         try {
             return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {

@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -37,8 +38,20 @@ class HostImageExportServiceTest {
     @Mock
     ImageDownloadService imageDownloadService;
 
+    @Mock
+    TaskRunner taskRunner;
+
     @InjectMocks
     HostImageExportService service;
+
+    @org.junit.jupiter.api.BeforeEach
+    void runTasksInline() {
+        when(taskRunner.submit(any(), any(), any(), any(), any())).thenAnswer(inv -> {
+            io.github.jiangood.openadmin.modules.task.service.SysTaskExecutor.TaskWork work = inv.getArgument(4);
+            work.run();
+            return inv.getArgument(0);
+        });
+    }
 
     @Test
     void concurrentDownloadsDeleteArchiveOnlyAfterLastLease() throws Exception {
@@ -48,7 +61,6 @@ class HostImageExportServiceTest {
         Path archive = tempDir.resolve("nginx.tar");
         Files.writeString(archive, "archive");
         ImageDownloadService.TarResult result = new ImageDownloadService.TarResult("nginx.tar", archive.toString(), 7L);
-        when(taskLogService.currentTriggerUser()).thenReturn("alice");
         when(imageDownloadService.saveToHost(any(), eq("host-1"), eq("nginx:1.27"), eq(false), any()))
                 .thenReturn(result);
 
@@ -77,7 +89,6 @@ class HostImageExportServiceTest {
         Path archive = tempDir.resolve("nginx.tar");
         Files.writeString(archive, "archive");
         ImageDownloadService.TarResult result = new ImageDownloadService.TarResult("nginx.tar", archive.toString(), 7L);
-        when(taskLogService.currentTriggerUser()).thenReturn("alice");
         when(imageDownloadService.saveToHost(any(), eq("host-1"), eq("nginx:1.27"), eq(false), any()))
                 .thenReturn(result);
 

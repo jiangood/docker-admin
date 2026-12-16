@@ -13,6 +13,7 @@ export default class extends React.Component {
 
         tagOptions: [],
         versionOptions: [],
+        configVersions: [],
     }
 
     componentDidMount() {
@@ -26,12 +27,22 @@ export default class extends React.Component {
         HttpClient.get('admin/app/versions', {id: this.id}).then(rs => {
             this.setState({versionOptions: rs.data || []})
         })
+        HttpClient.get('admin/app/configVersions', {id: this.id}).then(rs => {
+            this.setState({configVersions: rs.data || []})
+        })
     }
 
     /** 重新读取应用信息 */
     reloadApp = () => {
         return HttpClient.get('admin/app/get', {id: this.id}).then(rs => {
             this.setState({app: rs.data})
+        })
+    }
+
+    rollbackConfig = (versionId) => {
+        HttpClient.get('admin/app/rollbackConfig', {id: this.id, versionId}).then(rs => {
+            message.success(rs.message || '已提交回滚部署')
+            this.props.onChange({redeploy: true, tabs: ['containerConfig']})
         })
     }
 
@@ -153,6 +164,28 @@ export default class extends React.Component {
                     </Form.Item>
                     <Button type="primary" htmlType='submit'>更新应用</Button>
                 </Form>
+            </div>
+
+            <Divider className='mt-3 mb-3'/>
+
+            <div>
+                <div>配置版本</div>
+                <Typography.Text type='secondary'>每次成功部署自动保存配置快照，可回滚到历史版本</Typography.Text>
+                <div style={{marginTop: 12}}>
+                    {this.state.configVersions.length === 0 && (
+                        <Typography.Text type='secondary'>暂无配置版本记录</Typography.Text>
+                    )}
+                    {this.state.configVersions.map(v => (
+                        <div key={v.id} style={{...rowStyle, padding: '6px 0'}}>
+                            <span>
+                                v{v.versionNo} · {v.imageTag || '-'} · {v.triggerType || '-'}
+                                {v.createTime ? ' · ' + v.createTime : ''}
+                            </span>
+                            <Button size='small' disabled={!canDeploy}
+                                    onClick={() => this.rollbackConfig(v.id)}>回滚到此版本</Button>
+                        </div>
+                    ))}
+                </div>
             </div>
 
             <Divider className='mt-3 mb-3'/>

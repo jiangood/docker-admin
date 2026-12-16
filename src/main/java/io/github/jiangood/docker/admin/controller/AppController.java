@@ -2,7 +2,7 @@ package io.github.jiangood.docker.admin.controller;
 
 import cn.hutool.core.util.StrUtil;
 import com.github.dockerjava.api.model.Container;
-import io.github.jiangood.docker.base.OrgAccessTool;
+import io.github.jiangood.openadmin.framework.log.Log;
 import io.github.jiangood.openadmin.framework.perm.HasPermission;
 import io.github.jiangood.docker.admin.dto.ContainerVo;
 import io.github.jiangood.docker.admin.config.DockerSettings;
@@ -59,23 +59,7 @@ public class AppController {
     @HasPermission("app:view")
     @RequestMapping("list")
     public AjaxResult list(String searchText, String hostId, String orgId, @PageableDefault(sort = {"updateTime", "createTime"}, direction = Sort.Direction.DESC) Pageable pageable, HttpSession session) {
-        Spec<App> q = Spec.of();
-        q.orLike(searchText,  "host.name", App.Fields.name, App.Fields.tag, App.Fields.remark);
-
-        if (StrUtil.isNotBlank(hostId)) {
-            q.eq("host.id", hostId);
-        }
-
-        if (StrUtil.isNotEmpty(orgId)) {
-            q.eq("sysOrg.id", orgId);
-        }
-
-        q.or(qq -> {
-            qq.isNull("sysOrg.id");
-            qq.in("sysOrg.id", LoginTool.getOrgPermissions());
-        });
-
-        Page<App> list = service.findAll(q, pageable);
+        Page<App> list = service.pageApps(searchText, hostId, orgId, pageable);
         return AjaxResult.ok().data(list);
     }
 
@@ -207,13 +191,11 @@ public class AppController {
      * 按 id 读取应用并校验组织数据权限，无权限时抛业务异常。
      */
     private App assertAppAccess(String id) {
-        App app = service.findById(id).orElse(null);
-        Assert.notNull(app, "应用不存在");
-        OrgAccessTool.assertAccess(app.getSysOrg());
-        return app;
+        return service.requireAccessibleApp(id);
     }
 
 
+    @Log("应用-保存")
     @HasPermission("app:save")
     @RequestMapping("save")
     public AjaxResult save(@RequestBody App app, @RequestHeader("X-Body-Fields") List<String> requestBodyKeys) throws Exception {
@@ -228,6 +210,7 @@ public class AppController {
     /**
      * 新建应用并立即部署（新增应用弹窗「确定后直接部署」）。
      */
+    @Log("应用-新建并部署")
     @HasPermission("app:deploy")
     @RequestMapping("saveAndDeploy")
     public AjaxResult saveAndDeploy(@RequestBody App app) throws Exception {
@@ -236,6 +219,7 @@ public class AppController {
         return AjaxResult.ok().msg("部署指令已发送");
     }
 
+    @Log("应用-修改基本信息")
     @HasPermission("app:save")
     @RequestMapping("updateBaseInfo")
     public AjaxResult updateBaseInfo(@RequestBody App app) {
@@ -244,6 +228,7 @@ public class AppController {
         return AjaxResult.ok().msg("修改成功");
     }
 
+    @Log("应用-修改配置")
     @HasPermission("app:config")
     @RequestMapping("updateConfig")
     public AjaxResult updateConfig(String id, @RequestBody App.AppConfig appConfig) {
@@ -255,6 +240,7 @@ public class AppController {
     }
 
 
+    @Log("应用-切换版本")
     @HasPermission("app:save")
     @RequestMapping("updateVersion")
     public AjaxResult updateVersion(String id, String version, Boolean forcePull) {
@@ -280,6 +266,29 @@ public class AppController {
     }
 
 
+    /**
+     * 应用配置版本历史（每次成功部署后记录一份快照）。
+     */
+    @HasPermission("app:view")
+    @RequestMapping("configVersions")
+    public AjaxResult configVersions(String id) {
+        assertAppAccess(id);
+        return AjaxResult.ok().data(service.listConfigVersions(id));
+    }
+
+    /**
+     * 一键回滚到指定配置版本并触发重新部署。
+     */
+    @Log("应用-配置回滚")
+    @HasPermission("app:deploy")
+    @RequestMapping("rollbackConfig")
+    public AjaxResult rollbackConfig(String id, String versionId) {
+        assertAppAccess(id);
+        service.rollbackToVersion(id, versionId);
+        return AjaxResult.ok().msg("已提交回滚部署");
+    }
+
+    @Log("应用-删除")
     @HasPermission("app:delete")
     @RequestMapping("delete")
     public AjaxResult delete(String id, Boolean force) {
@@ -304,6 +313,7 @@ public class AppController {
     }
 
 
+    @Log("应用-部署")
     @HasPermission("app:deploy")
     @RequestMapping("deploy/{id}")
     public AjaxResult deploy(@PathVariable String id) {
@@ -330,6 +340,7 @@ public class AppController {
     }
 
 
+    @Log("应用-启动")
     @HasPermission("app:save")
     @RequestMapping("start/{appId}")
     public AjaxResult start(@PathVariable String appId) {
@@ -338,6 +349,7 @@ public class AppController {
         return AjaxResult.ok().msg("启动指令已发送");
     }
 
+    @Log("应用-停止")
     @HasPermission("app:save")
     @RequestMapping("stop/{appId}")
     public AjaxResult stop(@PathVariable String appId) {
@@ -346,6 +358,7 @@ public class AppController {
         return AjaxResult.ok().msg("停止指令已发送");
     }
 
+    @Log("应用-改名")
     @HasPermission("app:save")
     @RequestMapping("rename")
     public AjaxResult rename(@RequestBody Map<String, String> map) {
@@ -372,13 +385,14 @@ public class AppController {
     /**
      * 迁移应用：在原主机停止并移除容器，切换到目标主机后重新部署。
      */
+    @Log("应用-迁移主机")
     @HasPermission("app:migrate")
     @RequestMapping("migrateApp")
     public AjaxResult migrateApp(@RequestBody @Validated MoveParam param) {
         assertAppAccess(param.getAppId());
         App app = service.migrateApp(param.getAppId(), param.getHostId());
 
-        return AjaxResult.ok().msg("迁移成功，正在目标主机重新部署").data(app);
+        return AjaxResult.ok().msg("迁移部署已提交，成功后自动切换主机并清理原主机容器").data(app);
     }
 
 

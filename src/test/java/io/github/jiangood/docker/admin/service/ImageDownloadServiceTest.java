@@ -46,6 +46,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+
 @ExtendWith(MockitoExtension.class)
 class ImageDownloadServiceTest {
 
@@ -69,6 +70,9 @@ class ImageDownloadServiceTest {
 
     @Mock
     PlatformTransactionManager transactionManager;
+
+    @Mock
+    TaskRunner taskRunner;
 
     @InjectMocks
     ImageDownloadService service;
@@ -104,9 +108,11 @@ class ImageDownloadServiceTest {
         assertEquals("alice", saved.getTriggerUser());
         assertEquals(ImageDownloadRecord.RUNNING, saved.getStatus());
         assertFalse(saved.getReady());
-        verify(taskLogService).start(eq(logId), eq("image-download"), eq("下载镜像 nginx:1.27"),
-                eq("image-download:download"), eq("alice"));
-        verify(taskLogRegistry).start(logId);
+
+        when(taskRunner.submit(any(), any(), any(), any(), any())).thenReturn(logId);
+        service.download(logId, request);
+        verify(taskRunner).submit(eq(logId), eq("image-download"), eq("下载镜像 nginx:1.27"),
+                eq("image-download:download"), any());
     }
 
     @Test

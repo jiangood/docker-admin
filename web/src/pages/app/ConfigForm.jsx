@@ -1,4 +1,4 @@
-import {Button, Form, message} from "antd";
+import {Button, Form, Input, InputNumber, message} from "antd";
 import React from "react";
 import ContainerConfigForm from "./ContainerConfigForm";
 import {HttpClient} from "@jiangood/open-admin";
@@ -32,6 +32,14 @@ export default class extends React.Component {
 
             <ContainerConfigForm namePrefix={['config']} appId={app.id} appName={app.name}
                                  imageUrl={app.imageUrl} imageTag={app.imageTag}/>
+
+            <Form.Item label='健康检查命令' name={['config', 'healthCheckCmd']}
+                       tooltip='可选：新容器启动后在容器内执行（需容器内有 sh），退出码 0 视为健康；超时或失败会回滚到旧容器'>
+                <Input placeholder='例如 curl -fsS http://127.0.0.1:8080/health'/>
+            </Form.Item>
+            <Form.Item label='健康检查超时' name={['config', 'healthCheckTimeoutSeconds']}>
+                <InputNumber min={1} max={600} addonAfter='秒' style={{width: 180}} placeholder='默认 30'/>
+            </Form.Item>
 
             <Form.Item label=' '>
                 <Button type="primary" htmlType='submit' size="large">保存并重启</Button>

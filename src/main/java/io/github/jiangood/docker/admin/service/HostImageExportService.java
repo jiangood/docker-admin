@@ -5,12 +5,10 @@ import cn.hutool.core.util.StrUtil;
 import io.github.jiangood.docker.admin.dto.HostImageExportTaskView;
 import io.github.jiangood.docker.admin.entity.Host;
 import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
 import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.Logger;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
 
@@ -22,7 +20,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
-import io.github.jiangood.openadmin.modules.task.service.SysTaskLogService;
 
 /**
  * 主机详情页的镜像导出：把主机上已有的镜像用 {@code docker save} 打成 tar。
@@ -42,7 +39,7 @@ public class HostImageExportService {
     private static final Logger fileLog = TaskLog.logger();
 
     @Resource
-    private SysTaskLogService taskLogService;
+    private TaskRunner taskRunner;
 
     /**
      * 镜像标识白名单：镜像 ID（sha256:...）与 repo:tag 都要放行，且不能含空白。
@@ -102,9 +99,6 @@ public class HostImageExportService {
     }
 
     @Resource
-    private TaskLogRegistry taskLogRegistry;
-
-    @Resource
     private ImageDownloadService imageDownloadService;
 
     /**
@@ -146,63 +140,51 @@ public class HostImageExportService {
                 }
             }
             tasksByLogId.put(logId, task);
-            // 登记通用任务记录，任务中心可查看与回放（在标记运行中之前，保证 WS 鉴权能查到记录）
-            taskLogService.start(logId, SysTaskLog.TYPE_HOST_IMAGE_EXPORT,
-                    "导出主机镜像 " + host.getName() + " · " + ref,
-                    "host:image", taskLogService.currentTriggerUser());
-            // 在请求线程先标记运行中：前端拿到 logId 后可能立刻连日志 WebSocket，
-            // 若等 @Async 线程起来再登记，日志流会误判任务已结束而提前关闭
-            taskLogRegistry.start(logId);
         }
         return logId;
     }
 
     /**
-     * 后台执行 docker save。异常只写进导出日志（前端在日志里可见），不向上抛。
+     * 后台执行 docker save。交给统一长任务执行器运行，异常写入任务日志并把任务记录标记为失败。
      */
-    @Async
     public void export(String logId, String hostId, String image) {
         Task task = tasksByLogId.get(logId);
-        taskLogRegistry.start(logId);
-        TaskLog.bind("task/" + logId);
-        boolean success = false;
-        String error = null;
+        String title = "导出主机镜像 " + (task == null ? image : task.hostName + " · " + task.image);
         try {
-            synchronized (exportLock) {
-                synchronized (downloadGate) {
-                    Set<String> protectedLogIds = new HashSet<>(activeDownloads.keySet());
-                    tasksByLogId.entrySet().stream()
-                            .filter(entry -> entry.getValue().status == Status.RUNNING)
-                            .map(Map.Entry::getKey)
-                            .forEach(protectedLogIds::add);
-                    // 门闩一直持有到扫描结束，避免已完成归档在快照后又被新下载占位。
-                    imageDownloadService.cleanPreviousTars("host-export-", protectedLogIds);
+            taskRunner.submit(logId, SysTaskLog.TYPE_HOST_IMAGE_EXPORT, title, "host:image", () -> {
+                try {
+                    synchronized (exportLock) {
+                        synchronized (downloadGate) {
+                            Set<String> protectedLogIds = new HashSet<>(activeDownloads.keySet());
+                            tasksByLogId.entrySet().stream()
+                                    .filter(entry -> entry.getValue().status == Status.RUNNING)
+                                    .map(Map.Entry::getKey)
+                                    .forEach(protectedLogIds::add);
+                            // 门闩一直持有到扫描结束，避免已完成归档在快照后又被新下载占位。
+                            imageDownloadService.cleanPreviousTars("host-export-", protectedLogIds);
+                        }
+                    }
+                    ImageDownloadService.TarResult result = imageDownloadService.saveToHost(
+                            logId, hostId, image, false, task == null ? null : task::progress);
+                    if (task != null) {
+                        task.complete(result);
+                    }
+                    fileLog.info("导出完成，可以下载了");
+                } catch (Exception e) {
+                    // 面向用户只给一行原因，堆栈留给后端排查
+                    fileLog.error("镜像导出失败: {}", e.getMessage());
+                    fileLog.debug("镜像导出失败详情", e);
+                    if (task != null) {
+                        task.fail();
+                    }
+                    throw new IllegalStateException(StrUtil.blankToDefault(e.getMessage(), "镜像导出失败"), e);
                 }
-            }
-            ImageDownloadService.TarResult result = imageDownloadService.saveToHost(
-                    logId, hostId, image, false, task == null ? null : task::progress);
-            if (task != null) {
-                task.complete(result);
-            }
-            fileLog.info("导出完成，可以下载了");
-            success = true;
-        } catch (Exception e) {
-            // 面向用户只给一行原因，堆栈留给后端排查
-            error = e.getMessage();
-            fileLog.error("镜像导出失败: {}", e.getMessage());
-            fileLog.debug("镜像导出失败详情", e);
+            });
+        } catch (RuntimeException e) {
             if (task != null) {
                 task.fail();
             }
-        } finally {
-            // 先写库再结束任务：日志 WS 断开后前端刷新任务列表即可拿到终态
-            try {
-                taskLogService.finish(logId, success, error);
-            } catch (Exception ex) {
-                log.warn("写入任务记录失败: logId={} {}", logId, ex.getMessage());
-            }
-            TaskLog.unbind();
-            taskLogRegistry.finish(logId);
+            throw e;
         }
     }
 

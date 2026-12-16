@@ -20,6 +20,7 @@ import io.github.jiangood.docker.admin.entity.App;
 import io.github.jiangood.docker.admin.entity.Host;
 import io.github.jiangood.docker.sdk.engine.DockerClientManager;
 import io.github.jiangood.openadmin.util.BusinessException;
+import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -96,6 +97,11 @@ public class HostUsageService {
 
     /** 同一主机的在途采集：并发的监控请求只真正采一次。 */
     private final Map<String, CompletableFuture<HostUsageVo>> inflight = new ConcurrentHashMap<>();
+
+    @PreDestroy
+    void shutdownExecutor() {
+        statsExecutor.shutdownNow();
+    }
 
     /**
      * 单台主机的实时用量（主机详情「监控」Tab 用，含逐容器明细）。

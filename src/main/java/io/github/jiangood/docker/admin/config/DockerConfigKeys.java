@@ -56,6 +56,36 @@ public final class DockerConfigKeys {
     public static final int MIN_CLI_SESSION_MAX_DETACHED_HOURS = 1;
     public static final int MAX_CLI_SESSION_MAX_DETACHED_HOURS = 168;
 
+    /** 任务日志保留天数，过期且未运行的任务日志自动清理。 */
+    public static final String TASK_LOG_RETENTION_DAYS = "docker.retention.task-log-days";
+    public static final int DEFAULT_TASK_LOG_RETENTION_DAYS = 30;
+    public static final int MIN_TASK_LOG_RETENTION_DAYS = 1;
+    public static final int MAX_TASK_LOG_RETENTION_DAYS = 3650;
+
+    /** 任务日志目录总大小上限（MB），超过后从最旧的非运行任务日志开始清理。 */
+    public static final String TASK_LOG_MAX_MB = "docker.retention.task-log-max-mb";
+    public static final int DEFAULT_TASK_LOG_MAX_MB = 2048;
+    public static final int MIN_TASK_LOG_MAX_MB = 64;
+    public static final int MAX_TASK_LOG_MAX_MB = 102400;
+
+    /** 镜像下载归档保留天数。 */
+    public static final String IMAGE_ARCHIVE_RETENTION_DAYS = "docker.retention.image-archive-days";
+    public static final int DEFAULT_IMAGE_ARCHIVE_RETENTION_DAYS = 30;
+    public static final int MIN_IMAGE_ARCHIVE_RETENTION_DAYS = 1;
+    public static final int MAX_IMAGE_ARCHIVE_RETENTION_DAYS = 3650;
+
+    /** 镜像下载归档总容量上限（GB），超过后从最旧记录开始清理。 */
+    public static final String IMAGE_ARCHIVE_MAX_GB = "docker.retention.image-archive-max-gb";
+    public static final int DEFAULT_IMAGE_ARCHIVE_MAX_GB = 50;
+    public static final int MIN_IMAGE_ARCHIVE_MAX_GB = 1;
+    public static final int MAX_IMAGE_ARCHIVE_MAX_GB = 10240;
+
+    /** 数据盘使用率告警阈值（百分比），超过时写告警日志。 */
+    public static final String DISK_WATERMARK_PERCENT = "docker.retention.disk-watermark-percent";
+    public static final int DEFAULT_DISK_WATERMARK_PERCENT = 85;
+    public static final int MIN_DISK_WATERMARK_PERCENT = 50;
+    public static final int MAX_DISK_WATERMARK_PERCENT = 99;
+
     private DockerConfigKeys() {
     }
 }

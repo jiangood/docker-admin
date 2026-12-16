@@ -10,7 +10,7 @@ import com.github.dockerjava.api.model.PushResponseItem;
 import io.github.jiangood.docker.admin.entity.ImageTag;
 import io.github.jiangood.docker.admin.entity.Registry;
 import io.github.jiangood.docker.admin.websocket.TaskLogHandshakeInterceptor;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
+import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
 import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
 import io.github.jiangood.docker.sdk.engine.DefaultCallback;
 import io.github.jiangood.docker.sdk.engine.DockerClientManager;
@@ -18,7 +18,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
 
@@ -30,8 +29,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
-import jakarta.annotation.Resource;
-import io.github.jiangood.openadmin.modules.task.service.SysTaskLogService;
 
 /**
  * 镜像导入：把用户上传的 {@code docker save} 归档载入 docker，再推送到平台注册中心，
@@ -81,10 +78,7 @@ public class ImageImportService {
 
     private final ImageImportRegistry importRegistry;
 
-    private final TaskLogRegistry taskLogRegistry;
-
-    @Resource
-    private SysTaskLogService taskLogService;
+    private final TaskRunner taskRunner;
 
     /**
      * 同步校验用户填写的镜像名与版本，让错误在开始上传前就能返回。
@@ -106,79 +100,79 @@ public class ImageImportService {
     }
 
     /**
-     * 后台导入。异常只写进任务日志（前端在日志里可见），不向上抛。
+     * 后台导入。交给统一长任务执行器运行，异常写入任务日志并把任务记录标记为失败。
      */
-    @Async
     public void importTar(String logId, File tar, String registryId, String imageName, String tag) {
-        taskLogRegistry.start(logId);
-        TaskLog.bind("task/" + logId);
-
-        DockerClient client = null;
-        boolean success = false;
-        String message = null;
-        List<String> imported = new ArrayList<>();
+        String title = "导入镜像归档 " + StrUtil.sub(tar.getName(), 0, 120);
         try {
-            Registry registry = registryService.requireRegistry(registryId);
-            String registryBase = StrUtil.removeSuffix(StrUtil.nullToEmpty(registry.getFullUrl()), "/");
-            Assert.hasText(registryBase,
-                    "注册中心地址未配置，请先在【设置-镜像注册中心】中配置地址与命名空间");
-
-            fileLog.info("开始导入镜像归档 {}", tar.getName());
-            fileLog.info("归档大小: {}", FileUtil.readableFileSize(tar.length()));
-            fileLog.info("执行主机: 平台所在主机（本机 Docker）");
-            fileLog.info("目标注册中心: {}", registryBase);
-
-            client = dockerManager.getLocalClient();
-
-            // docker 的 load 接口不返回结构化结果，只能从回调流里识别 "Loaded image: xxx"
-            LoadCallback callback = new LoadCallback(logId);
-            fileLog.info("载入归档（大文件需要几分钟）…");
-            try (InputStream in = Files.newInputStream(tar.toPath())) {
-                client.loadImageAsyncCmd(in).exec(callback).awaitCompletion();
-            }
-            fileLog.info("载入完成，识别到 {} 个带标签的镜像", callback.taggedRefs().size());
-
-            List<ImportTarget> targets = resolveTargets(callback.taggedRefs(), callback.imageIds(),
-                    imageName, tag, registryBase);
-
-            List<String> failures = new ArrayList<>();
-            for (ImportTarget target : targets) {
+            taskRunner.submit(logId, SysTaskLog.TYPE_IMAGE_IMPORT, title, "image:import", () -> {
+                DockerClient client = null;
+                boolean success = false;
+                String message = null;
+                List<String> imported = new ArrayList<>();
                 try {
-                    importOne(client, registry, target, logId);
-                    imported.add(target.fullName());
-                } catch (Exception e) {
-                    fileLog.error("镜像 {} 导入失败: {}", target.fullName(), e.getMessage());
-                    fileLog.debug("镜像导入失败详情", e);
-                    failures.add(target.fullName() + "（" + e.getMessage() + "）");
-                }
-            }
+                    Registry registry = registryService.requireRegistry(registryId);
+                    String registryBase = StrUtil.removeSuffix(StrUtil.nullToEmpty(registry.getFullUrl()), "/");
+                    Assert.hasText(registryBase,
+                            "注册中心地址未配置，请先在【设置-镜像注册中心】中配置地址与命名空间");
 
-            if (failures.isEmpty()) {
-                success = true;
-                message = "已导入 " + imported.size() + " 个镜像版本";
-                fileLog.info("镜像导入完成：{}", String.join("、", imported));
-            } else {
-                message = "部分镜像导入失败：" + String.join("；", failures);
-                fileLog.error(message);
-            }
-        } catch (Exception e) {
-            message = e.getMessage();
-            fileLog.error("镜像导入失败: {}", e.getMessage());
-            fileLog.debug("镜像导入失败详情", e);
-        } finally {
+                    fileLog.info("开始导入镜像归档 {}", tar.getName());
+                    fileLog.info("归档大小: {}", FileUtil.readableFileSize(tar.length()));
+                    fileLog.info("执行主机: 平台所在主机（本机 Docker）");
+                    fileLog.info("目标注册中心: {}", registryBase);
+
+                    client = dockerManager.getLocalClient();
+
+                    // docker 的 load 接口不返回结构化结果，只能从回调流里识别 "Loaded image: xxx"
+                    LoadCallback callback = new LoadCallback(logId);
+                    fileLog.info("载入归档（大文件需要几分钟）…");
+                    try (InputStream in = Files.newInputStream(tar.toPath())) {
+                        client.loadImageAsyncCmd(in).exec(callback).awaitCompletion();
+                    }
+                    fileLog.info("载入完成，识别到 {} 个带标签的镜像", callback.taggedRefs().size());
+
+                    List<ImportTarget> targets = resolveTargets(callback.taggedRefs(), callback.imageIds(),
+                            imageName, tag, registryBase);
+
+                    List<String> failures = new ArrayList<>();
+                    for (ImportTarget target : targets) {
+                        try {
+                            importOne(client, registry, target, logId);
+                            imported.add(target.fullName());
+                        } catch (Exception e) {
+                            fileLog.error("镜像 {} 导入失败: {}", target.fullName(), e.getMessage());
+                            fileLog.debug("镜像导入失败详情", e);
+                            failures.add(target.fullName() + "（" + e.getMessage() + "）");
+                        }
+                    }
+
+                    if (failures.isEmpty()) {
+                        success = true;
+                        message = "已导入 " + imported.size() + " 个镜像版本";
+                        fileLog.info("镜像导入完成：{}", String.join("、", imported));
+                    } else {
+                        message = "部分镜像导入失败：" + String.join("；", failures);
+                        fileLog.error(message);
+                    }
+                } catch (Exception e) {
+                    message = e.getMessage();
+                    fileLog.error("镜像导入失败: {}", e.getMessage());
+                    fileLog.debug("镜像导入失败详情", e);
+                } finally {
+                    FileUtil.del(tar);
+                    IOUtils.closeQuietly(client);
+                    importRegistry.finish(logId, success
+                            ? ImageImportRegistry.Status.SUCCESS
+                            : ImageImportRegistry.Status.FAILED, message, imported);
+                }
+                if (!success) {
+                    throw new IllegalStateException(StrUtil.blankToDefault(message, "镜像导入失败"));
+                }
+            });
+        } catch (RuntimeException e) {
             FileUtil.del(tar);
-            IOUtils.closeQuietly(client);
-            // 先写库再结束任务：日志 WS 断开后前端刷新任务列表即可拿到终态
-            try {
-                taskLogService.finish(logId, success, message);
-            } catch (Exception ex) {
-                log.warn("写入任务记录失败: logId={} {}", logId, ex.getMessage());
-            }
-            TaskLog.unbind();
-            taskLogRegistry.finish(logId);
-            importRegistry.finish(logId, success
-                    ? ImageImportRegistry.Status.SUCCESS
-                    : ImageImportRegistry.Status.FAILED, message, imported);
+            importRegistry.finish(logId, ImageImportRegistry.Status.FAILED, e.getMessage(), List.of());
+            throw e;
         }
     }
 

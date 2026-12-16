@@ -16,6 +16,7 @@ import io.github.jiangood.openadmin.framework.config.security.LoginUser;
 import io.github.jiangood.openadmin.util.dto.AjaxResult;
 import io.github.jiangood.openadmin.util.dto.Option;
 import io.github.jiangood.openadmin.framework.data.specification.Spec;
+import io.github.jiangood.openadmin.framework.log.Log;
 import io.github.jiangood.openadmin.framework.perm.HasPermission;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletResponse;
@@ -65,6 +66,7 @@ public class HostController  {
         return AjaxResult.ok().data(page);
     }
 
+    @Log("主机-保存")
     @HasPermission("host:save")
     @PostMapping("save")
     public AjaxResult save(@RequestBody Host input, @RequestHeader("X-Body-Fields") List<String> updateFields) throws Exception {
@@ -169,6 +171,7 @@ public class HostController  {
                 host.getProxyUsername(), host.getProxyPassword());
     }
 
+    @Log("主机-删除")
     @HasPermission("host:delete")
     @RequestMapping("delete")
     public AjaxResult delete(String id) {
@@ -255,6 +258,7 @@ public class HostController  {
      * 进度通过 {@code /admin/ws/task-log/{logId}} 实时查看；
      * 完成后用 {@code exportImage/download} 下载，tar 仍保留在主机上。
      */
+    @Log("主机-导出镜像")
     @HasPermission("host:image")
     @PostMapping("exportImage/start")
     public AjaxResult exportImageStart(String id, String image) {
@@ -300,6 +304,7 @@ public class HostController  {
      * <p>
      * 404 / 409 在此就地转换：交由全局处理器只能得到笼统提示，这里给出更具体的说明。
      */
+    @Log("主机-删除镜像")
     @HasPermission("host:image")
     @RequestMapping("removeImage")
     public AjaxResult removeImage(String id, String image) {
@@ -320,6 +325,7 @@ public class HostController  {
     /**
      * 清理悬空（无标签）镜像，返回回收的字节数。
      */
+    @Log("主机-清理镜像")
     @HasPermission("host:image")
     @RequestMapping("pruneImages")
     public AjaxResult pruneImages(String id) {
@@ -337,6 +343,7 @@ public class HostController  {
      * 归档大小常见几 GB，上传与载入在同一请求内完成（远程主机经 SSH 传输），
      * 因此前端需要提示「请稍候」，不要中途刷新页面。
      */
+    @Log("主机-导入镜像")
     @HasPermission("host:image")
     @PostMapping("loadImage")
     public AjaxResult loadImage(String id, @RequestParam("file") MultipartFile file) throws IOException {

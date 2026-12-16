@@ -2,7 +2,6 @@ package io.github.jiangood.docker.admin.service;
 
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.StrUtil;
-import cn.hutool.extra.spring.SpringUtil;
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.command.BuildImageCmd;
 import com.github.dockerjava.api.model.BuildResponseItem;
@@ -23,7 +22,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.IOUtils;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.slf4j.Logger;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
 
@@ -32,7 +30,6 @@ import java.util.Collections;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
-import io.github.jiangood.openadmin.modules.task.service.SysTaskLogService;
 
 /**
  * 构建测试：以 Git 仓库（或指定子目录）为构建上下文，用粘贴的 Dockerfile 覆盖后，在默认构建节点上本地构建镜像。
@@ -79,7 +76,7 @@ public class BuildTestService {
     TaskLogRegistry taskLogRegistry;
 
     @Resource
-    SysTaskLogService taskLogService;
+    TaskRunner taskRunner;
 
     /**
      * 当前运行的构建测试任务 logId。构建节点与默认镜像名都是共用的，同一时间只允许一个任务。
@@ -103,24 +100,22 @@ public class BuildTestService {
     }
 
     /**
-     * 触发构建测试：先同步占位（并发提交时直接报错），登记通用任务记录后再转异步执行。
+     * 触发构建测试：先同步占位（并发提交时直接报错），再提交给统一长任务执行器异步运行。
      */
     public void start(String logId, BuildTestRequest p) {
         if (!runningLogId.compareAndSet(null, logId)) {
             throw new BusinessException("已有构建测试任务正在运行，请先等待完成或取消");
         }
+        String title = "构建测试 " + StrUtil.sub(StrUtil.trim(p.getGitUrl()), 0, 120);
         try {
-            taskLogService.start(logId, SysTaskLog.TYPE_BUILD_TEST,
-                    "构建测试 " + StrUtil.sub(StrUtil.trim(p.getGitUrl()), 0, 120),
-                    "build-test:view", taskLogService.currentTriggerUser());
-            taskLogRegistry.start(logId);
+            taskRunner.submit(logId, SysTaskLog.TYPE_BUILD_TEST, title, "build-test:view",
+                    () -> runBuild(logId, p));
         } catch (RuntimeException e) {
-            // 登记失败时释放占位，避免下次触发被卡住
+            // 提交失败时释放占位，避免下次触发被卡住
             runningLogId.compareAndSet(logId, null);
+            cancelRequested.remove(logId);
             throw e;
         }
-        // 通过代理调用 @Async 方法，避免自调用失效
-        SpringUtil.getBean(BuildTestService.class).build(logId, p);
     }
 
     /**
@@ -189,10 +184,10 @@ public class BuildTestService {
         }
     }
 
-    @Async
-    public void build(String logId, BuildTestRequest p) {
-        taskLogRegistry.start(logId);
-        TaskLog.bind("task/" + logId);
+    /**
+     * 构建测试实际工作体：由 {@link TaskRunner} 的线程池调用，日志与终态由执行器统一收尾。
+     */
+    private void runBuild(String logId, BuildTestRequest p) throws Exception {
         DockerClient client = null;
         File workDir = null;
         boolean success = false;
@@ -200,8 +195,7 @@ public class BuildTestService {
         try {
             if (cancelRequested.contains(logId)) {
                 fileLog.info("构建已取消");
-                error = "已取消";
-                return;
+                throw new IllegalStateException("已取消");
             }
 
             String gitUrl = StrUtil.trim(p.getGitUrl());
@@ -233,7 +227,7 @@ public class BuildTestService {
             // 克隆阶段无法中断，取消请求在此处生效
             if (cancelRequested.contains(logId)) {
                 fileLog.info("构建已取消：代码下载阶段无法中断，已跳过镜像构建");
-                return;
+                throw new IllegalStateException("已取消");
             }
 
             // 用粘贴内容覆盖构建上下文目录中的 Dockerfile
@@ -274,7 +268,7 @@ public class BuildTestService {
             // 取消时响应流被外部关闭，awaitCompletion 会正常返回（也可能抛出连接被关闭的异常）
             if (cancelRequested.contains(logId)) {
                 fileLog.info("构建已取消");
-                return;
+                throw new IllegalStateException("已取消");
             }
 
             fileLog.info("构建测试成功: {}", targetImage);
@@ -294,16 +288,11 @@ public class BuildTestService {
                 GitTool.deleteCloneDir(workDir);
             }
             GitTool.cleanupCloneDirs();
-            // 先写库再结束任务：日志 WS 断开后前端刷新任务列表即可拿到终态
-            try {
-                taskLogService.finish(logId, success, error);
-            } catch (Exception ex) {
-                log.warn("写入任务记录失败: logId={} {}", logId, ex.getMessage());
-            }
-            TaskLog.unbind();
             cancelRequested.remove(logId);
-            taskLogRegistry.finish(logId);
             runningLogId.compareAndSet(logId, null);
+        }
+        if (!success) {
+            throw new IllegalStateException(StrUtil.blankToDefault(error, "构建测试失败"));
         }
     }
 

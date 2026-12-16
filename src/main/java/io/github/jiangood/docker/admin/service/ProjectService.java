@@ -7,7 +7,6 @@ import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.io.unit.DataSizeUtil;
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
-import cn.hutool.extra.spring.SpringUtil;
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.command.BuildImageCmd;
 import com.github.dockerjava.api.model.BuildResponseItem;
@@ -47,7 +46,6 @@ import org.slf4j.Logger;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -61,7 +59,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
-import io.github.jiangood.openadmin.modules.task.service.SysTaskLogService;
 
 
 @Service
@@ -108,7 +105,7 @@ public class ProjectService extends BaseService<Project> {
     TaskLogRegistry taskLogRegistry;
 
     @Resource
-    SysTaskLogService taskLogService;
+    TaskRunner taskRunner;
 
     @Resource
     SysUserRepository sysUserRepository;
@@ -169,6 +166,44 @@ public class ProjectService extends BaseService<Project> {
         return sysUserRepository.findById(project.getCreateUser())
                 .map(user -> StrUtil.trimToNull(user.getEmail()))
                 .orElse(null);
+    }
+
+    /**
+     * 项目分页查询：统一在服务层应用组织数据范围，并补齐展示用镜像地址。
+     */
+    public org.springframework.data.domain.Page<Project> pageProjects(String orgId, String searchText,
+            org.springframework.data.domain.Pageable pageable) {
+        Spec<Project> q = Spec.of();
+        io.github.jiangood.docker.base.OrgAccessTool.applyScope(q);
+        if (StrUtil.isNotBlank(orgId)) {
+            q.eq("sysOrg.id", orgId);
+        }
+        if (StrUtil.isNotBlank(searchText)) {
+            q.orLike(searchText, "name", "remark");
+        }
+        org.springframework.data.domain.Page<Project> page = findAll(q, pageable);
+        page.forEach(this::fillImageUrl);
+        return page;
+    }
+
+    /**
+     * 项目下拉选项：受组织数据范围约束，按更新时间倒序。
+     */
+    public List<Project> listAccessibleOptions() {
+        Spec<Project> q = Spec.of();
+        io.github.jiangood.docker.base.OrgAccessTool.applyScope(q);
+        return findAll(q, org.springframework.data.domain.Sort.by(
+                org.springframework.data.domain.Sort.Direction.DESC, "updateTime"));
+    }
+
+    /**
+     * 按 id 读取项目并校验组织数据权限。
+     */
+    public Project requireAccessibleProject(String id) {
+        Project project = findById(id).orElse(null);
+        Assert.notNull(project, "项目不存在");
+        io.github.jiangood.docker.base.OrgAccessTool.assertAccess(project.getSysOrg());
+        return project;
     }
 
     /**
@@ -591,26 +626,17 @@ public class ProjectService extends BaseService<Project> {
         cancelProcessingBuilds(p.getProjectId(), null);
 
         BuildLog buildLog = createProcessingLog(p);
-
-        // 登记通用任务记录（logId 即构建记录 id），任务中心可统一查看与回放日志
-        taskLogService.start(buildLog.getId(), SysTaskLog.TYPE_BUILD,
-                buildLog.getProjectName() + " · 构建"
-                        + (StrUtil.isNotBlank(buildLog.getBranch()) ? "（分支 " + buildLog.getBranch() + "）" : ""),
-                "project:view", taskLogService.currentTriggerUser());
-
-        // 任务在调度前就标记为运行中：前端触发后会立刻打开日志窗口，
-        // 若此时尚未标记，日志 WebSocket 会误判任务已结束而提前关闭连接。
-        taskLogRegistry.start(buildLog.getId());
+        String title = buildLog.getProjectName() + " · 构建"
+                + (StrUtil.isNotBlank(buildLog.getBranch()) ? "（分支 " + buildLog.getBranch() + "）" : "");
 
         try {
-            // 通过代理调用 @Async 方法，避免自调用失效
-            SpringUtil.getBean(ProjectService.class).buildImageJob(p, buildLog.getId());
+            // 通过统一长任务执行器调度：框架负责任务记录、运行登记、日志绑定与异常收尾
+            taskRunner.submit(buildLog.getId(), SysTaskLog.TYPE_BUILD, title, "project:view",
+                    () -> buildImageWork(p, buildLog.getId()));
             return buildLog.getId();
         } catch (RuntimeException e) {
             // 任务没派发成功（如线程池已满）时把记录标记为失败，否则会一直显示「构建中」
-            taskLogRegistry.finish(buildLog.getId());
             stopBuild(buildLog.getId());
-            taskLogService.finish(buildLog.getId(), false, e.getMessage());
             throw e;
         }
     }
@@ -641,8 +667,10 @@ public class ProjectService extends BaseService<Project> {
     }
 
 
-    @Async
-    public void buildImageJob(BuildRequest p, String logId) {
+    /**
+     * 构建任务实际工作体：由统一长任务执行器线程池调用。
+     */
+    private void buildImageWork(BuildRequest p, String logId) throws Exception {
         String tag = p.getTag();
         String projectId = p.getProjectId();
         String context = p.getContext();
@@ -662,7 +690,6 @@ public class ProjectService extends BaseService<Project> {
         DockerClient client = null;
         File workDir = null;
         boolean slotAcquired = false;
-        TaskLog.bind("task/" + logId);
         try {
             project = projectRepository.findById(projectId).orElse(null);
             Assert.notNull(project, "项目不存在");
@@ -678,7 +705,7 @@ public class ProjectService extends BaseService<Project> {
             if (!acquireBuildSlot(projectId, logId)) {
                 fileLog.info("未开始构建：已被更新的构建取代，或等待旧构建释放代码目录超时");
                 markBuildFailed(logId);
-                return;
+                throw new IllegalStateException("构建已取消或被更新的构建取代");
             }
             slotAcquired = true;
             buildTime = LocalDateTime.now();
@@ -696,7 +723,7 @@ public class ProjectService extends BaseService<Project> {
             // 克隆期间可能已被新构建取消（克隆无法中断），这里尽早放弃，避免继续占用代码目录
             if (isBuildCancelled(logId)) {
                 fileLog.info("构建已取消，丢弃本次克隆的代码");
-                return;
+                throw new IllegalStateException("构建已取消或被更新的构建取代");
             }
             fileLog.info("代码下载完毕 " + workDir);
             fileLog.info("代码提交信息: {}", cloneResult.getCodeMessage());
@@ -823,14 +850,13 @@ public class ProjectService extends BaseService<Project> {
             // 推送阶段被取消时镜像可能已推上去，但记录已由 stopBuild/markBuildFailed 置为失败，不要回写成成功
             if (isBuildCancelled(logId)) {
                 fileLog.info("构建已取消，不记录成功状态");
-                return;
+                throw new IllegalStateException("构建已取消或被更新的构建取代");
             }
 
             buildLog.setSuccess(true);
             buildLog.setCompleteTime(LocalDateTime.now());
             buildLog.setTimeSpend(Duration.between(buildLog.getCreateTime(), buildLog.getCompleteTime()).toMillis());
             buildLog = buildLogService.save(buildLog);
-            taskLogService.finish(logId, true, null);
             fileLog.info("已更新构建日志{}", buildLog);
 
 
@@ -853,12 +879,16 @@ public class ProjectService extends BaseService<Project> {
                 buildLog.setCompleteTime(LocalDateTime.now());
                 buildLog.setTimeSpend(Duration.between(buildLog.getCreateTime(), buildLog.getCompleteTime()).toMillis());
                 buildLog = buildLogService.save(buildLog);
-                taskLogService.finish(logId, false, e.getMessage());
                 // 被取消的构建已经由 stopBuild 记录为失败，不再重复发结束通知
                 if (!isBuildCancelled(logId)) {
                     publishBuildResult(buildLog);
                 }
             }
+            // 交给统一任务执行器标记任务失败（并写入错误原因与任务日志）
+            if (isBuildCancelled(logId)) {
+                throw new IllegalStateException("构建已取消或被更新的构建取代", e);
+            }
+            throw e;
         } finally {
             IOUtils.closeQuietly(client);
             // 构建上下文已完整传给 Docker（成功、失败、取消都会走到这里），代码目录用后即删；
@@ -870,15 +900,6 @@ public class ProjectService extends BaseService<Project> {
             }
             buildThreadMap.remove(logId);
             cancelledBuilds.remove(logId);
-            // 同步通用任务记录：提前 return 的取消路径（克隆后放弃、推送前放弃）BuildLog 仍停留在
-            // 处理中，这里统一按「已取消」收尾；finish 对已结束的记录是空操作，不会覆盖成功/失败
-            try {
-                taskLogService.finish(logId, false, "构建已取消或被更新的构建取代");
-            } catch (Exception ex) {
-                log.warn("写入任务记录失败: logId={} {}", logId, ex.getMessage());
-            }
-            TaskLog.unbind();
-            taskLogRegistry.finish(logId);
         }
     }
 

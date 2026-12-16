@@ -17,7 +17,6 @@ import io.github.jiangood.docker.sdk.engine.DockerClientManager;
 import io.github.jiangood.openadmin.framework.data.specification.Spec;
 import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
 import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
 import io.github.jiangood.openadmin.modules.task.service.SysTaskLogService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -26,7 +25,6 @@ import org.slf4j.Logger;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +44,8 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -83,10 +83,10 @@ public class ImageDownloadService {
     private static final int MAX_ERROR_LENGTH = 1000;
 
     @Resource
-    TaskLogRegistry taskLogRegistry;
+    SysTaskLogService taskLogService;
 
     @Resource
-    SysTaskLogService taskLogService;
+    TaskRunner taskRunner;
 
     @Resource
     HostService hostService;
@@ -177,47 +177,39 @@ public class ImageDownloadService {
         record.setReady(false);
         recordRepository.saveAndFlush(record);
 
-        taskLogService.start(logId, SysTaskLog.TYPE_IMAGE_DOWNLOAD,
-                "下载镜像 " + StrUtil.sub(image, 0, 120),
-                "image-download:download", triggerUser);
-        // 必须在请求线程先登记，避免异步线程尚未启动时 WS 误判任务已结束。
-        taskLogRegistry.start(logId);
         return logId;
     }
 
     /**
      * 镜像下载页：拉取镜像后打成 tar，并更新数据库记录供网页下载。
+     * 提交到统一长任务执行器（有界线程池 + 任务记录/租约），日志与终态由执行器统一收尾。
      */
-    @Async
     public void download(String logId, ImageDownloadRequest p) {
-        TaskLog.bind("task/" + logId);
-        boolean success = false;
-        String error = null;
-        TarResult result = null;
+        String image = StrUtil.sub(StrUtil.trim(p.getImage()), 0, 120);
         try {
-            result = saveToHost(logId, p.getHostId(), p.getImage(), true, null);
-            complete(logId, result);
-            fileLog.info("镜像下载完成");
-            success = true;
-        } catch (Exception e) {
-            // 文件已生成但业务记录收尾失败时，立即删掉完整归档，避免留下不可下载的孤儿文件。
-            if (result != null) {
-                deleteArchiveDirQuietly(logId);
-            }
-            // 面向用户只给一行原因，堆栈留给后端排查
-            error = shortError(e);
-            fail(logId, error);
-            fileLog.error("镜像下载失败: {}", error);
-            fileLog.debug("镜像下载失败详情", e);
-        } finally {
-            // 先写库再结束任务：日志 WS 断开后前端刷新任务列表即可拿到终态
-            try {
-                taskLogService.finish(logId, success, error);
-            } catch (Exception ex) {
-                log.warn("写入任务记录失败: logId={} {}", logId, ex.getMessage());
-            }
-            TaskLog.unbind();
-            taskLogRegistry.finish(logId);
+            taskRunner.submit(logId, SysTaskLog.TYPE_IMAGE_DOWNLOAD,
+                    "下载镜像 " + image, "image-download:download", () -> {
+                        TarResult result = null;
+                        try {
+                            result = saveToHost(logId, p.getHostId(), p.getImage(), true, null);
+                            complete(logId, result);
+                            fileLog.info("镜像下载完成");
+                        } catch (Exception e) {
+                            // 文件已生成但业务记录收尾失败时，立即删掉完整归档，避免留下不可下载的孤儿文件。
+                            if (result != null) {
+                                deleteArchiveDirQuietly(logId);
+                            }
+                            // 面向用户只给一行原因，堆栈留给后端排查
+                            String error = shortError(e);
+                            fail(logId, error);
+                            fileLog.error("镜像下载失败: {}", error);
+                            fileLog.debug("镜像下载失败详情", e);
+                            throw new IllegalStateException(error, e);
+                        }
+                    });
+        } catch (RuntimeException e) {
+            fail(logId, shortError(e));
+            throw e;
         }
     }
 
@@ -506,6 +498,100 @@ public class ImageDownloadService {
             }
         }
         return result;
+    }
+
+    /**
+     * 自动清理超过保留天数的镜像归档记录（成功或失败），复用批量清理的加锁与事务收尾逻辑。
+     *
+     * @return 实际清理条数
+     */
+    public int autoCleanExpired(int retentionDays) {
+        LocalDateTime deadline = LocalDateTime.now().minusDays(retentionDays);
+        List<ImageDownloadRecord> candidates = new ArrayList<>();
+        candidates.addAll(recordRepository.findByStatus(ImageDownloadRecord.SUCCESS));
+        candidates.addAll(recordRepository.findByStatus(ImageDownloadRecord.FAILED));
+        List<String> logIds = new ArrayList<>();
+        for (ImageDownloadRecord record : candidates) {
+            LocalDateTime time = record.getEndTime() != null ? record.getEndTime() : record.getCreateTime();
+            if (time != null && time.isBefore(deadline)) {
+                logIds.add(record.getLogId());
+            }
+        }
+        return cleanInChunks(logIds);
+    }
+
+    /**
+     * 归档总容量治理：超过上限时从最旧记录开始清理，直到占用不超过上限或没有可清理记录。
+     */
+    public int enforceArchiveQuota(long maxBytes) {
+        File root = tarRoot();
+        long used = directoryBytesNoFollow(root.toPath());
+        if (used <= maxBytes) {
+            return 0;
+        }
+        List<ImageDownloadRecord> candidates = new ArrayList<>();
+        candidates.addAll(recordRepository.findByStatus(ImageDownloadRecord.SUCCESS));
+        candidates.addAll(recordRepository.findByStatus(ImageDownloadRecord.FAILED));
+        candidates.sort(Comparator.comparing(
+                (ImageDownloadRecord r) -> r.getEndTime() != null ? r.getEndTime() : r.getCreateTime(),
+                Comparator.nullsFirst(Comparator.naturalOrder())));
+        List<String> logIds = new ArrayList<>();
+        long planned = used;
+        for (ImageDownloadRecord record : candidates) {
+            if (planned <= maxBytes) {
+                break;
+            }
+            File dir = new File(root, record.getLogId());
+            long size = directoryBytesNoFollow(dir.toPath());
+            if (size > 0) {
+                logIds.add(record.getLogId());
+                planned -= size;
+            }
+        }
+        return cleanInChunks(logIds);
+    }
+
+    private int cleanInChunks(List<String> logIds) {
+        if (logIds.isEmpty()) {
+            return 0;
+        }
+        int cleaned = 0;
+        for (int i = 0; i < logIds.size(); i += MAX_CLEAN_BATCH) {
+            List<String> chunk = logIds.subList(i, Math.min(logIds.size(), i + MAX_CLEAN_BATCH));
+            try {
+                ImageDownloadCleanResult result = clean(chunk);
+                cleaned += result.getCleaned();
+            } catch (Exception e) {
+                log.warn("自动清理镜像归档批次失败: {}", e.getMessage());
+            }
+        }
+        return cleaned;
+    }
+
+    private static long directoryBytesNoFollow(Path root) {
+        if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) {
+            return 0L;
+        }
+        final long[] total = {0L};
+        try {
+            Files.walkFileTree(root, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                    if (attrs.isRegularFile() && !Files.isSymbolicLink(file)) {
+                        total[0] += attrs.size();
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException exc) {
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            log.debug("统计目录大小失败: {} {}", root, e.getMessage());
+        }
+        return total[0];
     }
 
     /** 短事务：抢占一条记录进入 CLEANING，返回抢占前的状态。 */

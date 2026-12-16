@@ -37,6 +37,9 @@ public enum DeployTrigger {
     SCHEDULE,
 
     @DictItem(label = "转为应用")
-    ADOPT
+    ADOPT,
+
+    @DictItem(label = "版本回滚")
+    ROLLBACK
 
 }

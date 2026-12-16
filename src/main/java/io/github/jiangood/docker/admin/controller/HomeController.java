@@ -51,26 +51,7 @@ public class HomeController {
     @HasPermission("app:view")
     @RequestMapping("buildingPage")
     public AjaxResult buildingPage(@PageableDefault(direction = Sort.Direction.DESC,sort = "createTime") Pageable pageable) {
-        Spec<BuildLog> q = Spec.of();
-        q.isNull(BuildLog.Fields.success);
-
-        // 非管理员只能看到自己可访问项目的构建记录
-        if (!LoginTool.isAdmin()) {
-            Spec<Project> pq = Spec.of();
-            pq.or(qq -> {
-                qq.isNull("sysOrg.id");
-                qq.in("sysOrg.id", LoginTool.getOrgPermissions());
-            });
-            List<String> projectIds = projectService.findAll(pq, Sort.unsorted()).stream().map(Project::getId).toList();
-            if (projectIds.isEmpty()) {
-                // 无可访问项目时构造一个永假条件，避免空 IN 查询
-                q.eq("projectId", "__no_access__");
-            } else {
-                q.in("projectId", projectIds);
-            }
-        }
-
-        Page<BuildLog> page = buildLogService.findAll(q,pageable);
+        Page<BuildLog> page = buildLogService.pageProcessing(pageable);
 
         for (BuildLog log : page) {
             log.setLogUrl(LogUrlTool.getLogViewUrl(log.getId()));

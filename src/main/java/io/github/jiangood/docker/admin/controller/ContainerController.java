@@ -14,6 +14,7 @@ import io.github.jiangood.docker.admin.service.HostService;
 import io.github.jiangood.docker.admin.service.HostUsageService;
 import io.github.jiangood.docker.admin.util.ContainerPermTool;
 import io.github.jiangood.docker.admin.websocket.DockerLogService;
+import io.github.jiangood.openadmin.framework.log.Log;
 import io.github.jiangood.openadmin.framework.perm.HasPermission;
 import io.github.jiangood.openadmin.util.BusinessException;
 import io.github.jiangood.openadmin.util.dto.AjaxResult;
@@ -112,6 +113,7 @@ public class ContainerController {
      * 默认保留当前容器（只建立关联，不重启）；选择「重建容器」时会按应用配置重新部署，
      * 因此额外要求 {@code app:deploy} 权限。
      */
+    @Log("容器-转为应用")
     @HasPermission("app:save")
     @PostMapping("convertToApp")
     public AjaxResult convertToApp(@RequestBody @Valid ConvertToAppRequest request) {
@@ -237,6 +239,7 @@ public class ContainerController {
     }
 
     /** 上传本地文件到容器内目录（path 为目录）。目标位置已有同名文件 / 目录时拒绝，不允许覆盖。 */
+    @Log("容器-上传文件")
     @HasPermission("container:file")
     @PostMapping("upload")
     public AjaxResult upload(String hostId, String containerId, String path,
@@ -260,6 +263,7 @@ public class ContainerController {
     }
 
     /** 保存容器内文本文件（覆盖写入，用于在线编辑 yml / toml 等）。 */
+    @Log("容器-写入文件")
     @HasPermission("container:file")
     @PostMapping("write")
     public AjaxResult write(@RequestBody ContainerFileWriteRequest request) {
@@ -272,6 +276,7 @@ public class ContainerController {
     }
 
     /** 删除容器内文件 / 目录（递归）。Docker API 没有删除接口，需容器内有 rm 命令。 */
+    @Log("容器-删除文件")
     @HasPermission("container:file")
     @RequestMapping("deleteFile")
     public AjaxResult deleteFile(String hostId, String containerId, String path) {
@@ -284,6 +289,7 @@ public class ContainerController {
 
     // ------------------------------------------------------------------ 操作
 
+    @Log("容器-启动")
     @HasPermission("container:operate")
     @RequestMapping("start")
     public AjaxResult start(String hostId, String containerId) {
@@ -291,6 +297,7 @@ public class ContainerController {
         return AjaxResult.ok().msg("启动指令已发送");
     }
 
+    @Log("容器-停止")
     @HasPermission("container:operate")
     @RequestMapping("stop")
     public AjaxResult stop(String hostId, String containerId) {
@@ -298,6 +305,7 @@ public class ContainerController {
         return AjaxResult.ok().msg("停止指令已发送");
     }
 
+    @Log("容器-重启")
     @HasPermission("container:operate")
     @RequestMapping("restart")
     public AjaxResult restart(String hostId, String containerId) {
@@ -305,6 +313,7 @@ public class ContainerController {
         return AjaxResult.ok().msg("重启指令已发送");
     }
 
+    @Log("容器-删除")
     @HasPermission("container:operate")
     @RequestMapping("remove")
     public AjaxResult remove(String hostId, String containerId, Boolean force) {
@@ -319,6 +328,7 @@ public class ContainerController {
      * 经典构建器不给中间容器打标签，无法精确列举「这是哪次构建留下的」，
      * 因此这里按特征自动识别，界面上仍需用户二次确认。
      */
+    @Log("容器-清理构建临时容器")
     @HasPermission("container:operate")
     @RequestMapping("pruneBuildLeftovers")
     public AjaxResult pruneBuildLeftovers(String hostId) {
