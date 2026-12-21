@@ -70,46 +70,40 @@ git tag vx.y.z && git push && git push origin vx.y.z
 - **菜单配置**在 `src/main/resources/menu-docker.yml`，可用 `menu-override.yml` 覆盖
   （open-admin 3.2.0 起只扫描 `menu.yml` / `menu-*.yml`，旧的 `application-menu*.yml` 不再识别）。
   顶层为「项目」`/project`、「应用」`/app`、「镜像」`/image`、「主机」`/host`，以及「设置」（注册中心、代码源、代理管理）
-  与「工具」（主机 Agent、构建测试、镜像下载、网站监控、任务中心）两个分组。
+  与「工具」（主机 Agent、构建测试、镜像下载、网站监控）两个分组。
 - **领域模型：** `Project`(项目，构建定义) → `Image`(镜像，`imageUrl` 唯一) → `ImageTag`(镜像标签，`imageUrl`+`tag`)。
   项目与镜像按 `imageUrl` 相等关联；`App` 只存 `imageUrl` + `imageTag`，与项目/镜像均无 id 外键。
   菜单为「项目」(`/project`) 与「镜像」(`/image`)，权限码为 `image:*`，表名为 `t_image`。
-- **任务中心（通用长任务框架，8 条链路全部接入）：** 后台长任务统一登记到
-  `t_task_log`（`TaskLog`，`ddl-auto: update` 自动建表）：`logId`（即日志文件名）唯一，
-  `type` / `title` / `status`（RUNNING/SUCCESS/FAILED）/ `permission`（查看该任务日志所需权限码）/
-  `error` / `progress`（JSON 快照，可选）/ `triggerUser` / `endTime` / `timeSpend`。
-  **唯一的日志 WS 端点**是 `/admin/ws/task-log/{logId}`（handler 复用 `SyncLogWebSocketHandler`），
-  配唯一的 `TaskLogHandshakeInterceptor`：logId 格式白名单 + 必须存在对应任务记录 +
-  按该记录的 `permission` 字段鉴权（可挡掉「猜日志文件名」的访问）；旧的 7 个业务日志端点
-  （sync-log / build-log / deploy-log / build-test-log / image-export-log / image-import-log /
-  image-download-log / host-image-export-log）与其拦截器**已删除**，前端 `LogView` 一律连 task-log。
-  各类型的 logId 与 permission 约定（见 `TaskLog` 的 TYPE_* 常量）：
+- **后台长任务（8 条链路全部接入）：** 由 docker-admin 自己的 `TaskRunner` 提交到有界线程池，
+  同时维护 `TaskLease`（`t_task_lease`，`ddl-auto: update` 自动建表）记录任务类型、心跳与终态，
+  以及 `TaskLogRegistry` 运行/可中断资源登记。框架 open-admin 已移除通用后台任务模块，
+  这里只保留日志写入与查看：日志仍由 open-admin `TaskLog` 写入
+  `${logging.file.path}/task/{logId}.log`。
+  **唯一的日志 WS 端点**是 `/admin/ws/task-log/{logId}`（`SyncLogWebSocketHandler`），
+  配 `TaskLogHandshakeInterceptor`：logId 格式白名单 + 必须存在对应 `TaskLease` +
+  按 `TaskTypes.permissionOf(lease.type)` 鉴权；HTTP 完整日志
+  `/admin/sys/log/raw/task/{logId}` 由 `TaskLogPermissionProvider`（`LogKeyPermissionProvider`）做同样的鉴权。
+  各类型的 logId 与权限映射（见 `TaskTypes`）：
   <ul>
-    <li>`build`：logId = 构建记录 id，permission `project:view`（ProjectService）</li>
-    <li>`deploy`：logId = 部署记录 id，permission `app:view`（AppService#doDeploy；**通用端点不做
+    <li>`build`：logId = 构建记录 id，权限 `project:view`（ProjectService）</li>
+    <li>`deploy`：logId = 部署记录 id，权限 `app:view`（AppService#doDeploy；**通用端点不做
         组织数据权限校验**，部署日志的组织隔离由应用页入口承担）</li>
-    <li>`build-test`：`build-test-<rand>`，permission `build-test:view`（BuildTestService，不落库，
-        平台重启任务丢失但有 t_task_log 记录兜底）</li>
+    <li>`build-test`：`build-test-<rand>`，权限 `build-test:view`（BuildTestService，不落库）</li>
     <li>`image-export` / `image-import` / `image-download` / `host-image-export` / `agent-deploy`：
-        `类型-<rand>`，permission 分别为 `image:export` / `image:import` /
+        `类型-<rand>`，权限分别为 `image:export` / `image:import` /
         `image-download:download` / `host:image` / `host:list`</li>
   </ul>
-  接入模式统一「先校验、后登记、异步收尾」：请求线程同步完成参数校验与业务占位
-  （如构建测试的 runningLogId.compareAndSet）后调 `TaskLogService.start(logId, type, title,
-  permission, triggerUser)`（LongTaskRunner#start 生成随机 logId 的走 `LongTaskRunner.start`），
-  `@Async` 方法体里 `FileLog.bind` → 工作 → finally 里
-  **先 `taskLogService.finish(logId, success, error)` 写库，再 `FileLog.unbind()`、
-  `taskLogRegistry.finish(logId)`**（顺序不能反：WS 检测到任务结束关闭连接后，
-  前端刷新任务列表必须能拿到终态）。取消走 `TaskLogRegistry#cancel`（关登记的可中断资源，
-  如 docker 拉取/构建流），任务线程在下一个检查点失败退出、按取消原因收尾。
-  前端通用组件 `web/src/components/TaskLogDrawer.jsx`（包 `LogView`）；「工具 - 任务中心」页
-  （`/task`，权限 `task:view` 与 `task:cancel`）ProTable 列出全部任务，运行中的任务页面可见时
-  每 10 秒轮询刷新，行内可看日志（抽屉）、可取消。`TaskLogStartupSweeper`（ApplicationRunner）
-  启动时把遗留 RUNNING 行标记为 FAILED「平台重启，任务中断」。Agent 部署/更新/切换挂载目录
+  接入模式统一「同步校验/占位 → `TaskRunner.submit(logId, type, work)` → 异步执行」：
+  `TaskRunner` 负责 `TaskLog.bind("task/{logId}")`、异常写入日志、`TaskLeaseService#finish`
+  更新租约与 `TaskLogRegistry#finish` 清理（顺序：先写最终状态再结束运行登记，保证 WS 断开时
+  前端刷新能看到终态）。取消走 `TaskLogRegistry#cancel`（关登记的可中断资源，如 docker
+  拉取/构建流），任务线程在下一个检查点失败退出。前端各任务页内联展示日志
+  （`LogView` / 框架 `TaskLogViewer`），不再提供独立任务中心页面；`HostAgentAlert` 使用
+  `web/src/components/TaskLogDrawer.jsx` 展示部署日志。Agent 部署/更新/切换挂载目录
   已异步化：`admin/host/agent/deploy` 与 `admin/host/agent/root` 同步校验参数后立即返回 logId，
-  弹窗（`HostAgentAlert`）原地切换为实时日志，任务结束（WS 关闭）自动刷新状态与配置；
-  首次拉 260 MB agent 镜像不再阻塞 HTTP 请求。**新增长任务必须接这套框架**：登记 TaskLog、
-  日志走 FileLog、实时输出连 task-log 端点，不要再新开 WS 端点 / 拦截器。
+  弹窗原地切换为实时日志，任务结束（WS 关闭）自动刷新状态与配置；
+  首次拉 260 MB agent 镜像不再阻塞 HTTP 请求。**新增长任务必须接这套机制**：走 `TaskRunner`、
+  日志用 `TaskLog`、实时输出连 task-log 端点，不要再新开 WS 端点 / 拦截器。
   `PlatformVersion` 只认带本项目 `Start-Class` 的 manifest——classpath 上依赖 jar 的
   `META-INF/MANIFEST.MF`（如 open-admin 3.2.0）会被跳过，未打包运行时不做 agent 版本比较。
 - **主机文件管理 / Docker CLI：** Agent 是「工具」菜单下的独立工具（`/host-agent`，
@@ -269,7 +263,7 @@ git tag vx.y.z && git push && git push origin vx.y.z
   每条记录独立按短事务经历 `CLEANING → 删文件 → CLEANED`，锁顺序固定；文件删除与本机下载占位互斥，
   删除统一不跟随符号链接，避免多人并发或脏路径误删目录外文件。
   平台重启由 `ImageDownloadRecordStartupSweeper` 将遗留 `RUNNING` 标记失败、继续收尾 `CLEANING`、清理失败任务残留，
-  并把升级前没有数据库记录的 `image-download-*` 目录导入为历史记录；只有任务中心确认成功的旧归档才提供下载，
+  并把升级前没有数据库记录的 `image-download-*` 目录导入为历史记录；只有确认成功的旧归档才提供下载，
   未确认成功的保留为 `FAILED` 供用户清理。
   **代价：平台磁盘要能容纳整个 tar**（大镜像 10~30 GB，且是一次从主机拉回、再一次发给浏览器），
   需要用户在页面定期批量清理。页面查询/下载权限为 `image-download:view`，触发任务/下载/清理复用 `image-download:download`。

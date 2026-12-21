@@ -10,10 +10,9 @@ import lombok.Setter;
 import java.time.LocalDateTime;
 
 /**
- * 长任务租约：记录任务在数据库中的存活心跳与终态。
+ * 长任务租约：记录任务类型、存活心跳与终态，也作为任务日志查看鉴权的依据。
  * <p>
- * 与框架的 t_task_log 互补：t_task_log 保存任务展示信息与状态，本表的 heartbeatAt 由后台线程
- * 定期续期；平台重启或进程异常退出后，遗留的 RUNNING 租约会被清扫为失败终态。
+ * heartbeatAt 由后台线程定期续期；平台重启或进程异常退出后，遗留的 RUNNING 租约会被清扫为失败终态。
  */
 @Getter
 @Setter

@@ -11,16 +11,16 @@
 | 构建流水线 | `admin/service/ProjectService.*`、`BuildTestService`、`BuildLogService`、`ProjectController`、`BuildLogController` | Git 克隆、Docker 构建、推送、构建测试、构建历史 | 通过 `TaskRunner` 执行构建任务，失败/成功事件通知应用编排 |
 | 镜像传输 | `admin/service/ImageDownloadService.*`、`ImageExportService`、`ImageImportService`、`HostImageExportService`、`DataRetentionService` | 镜像拉取/保存/导入/导出、归档存取与存储治理 | 通过 `TaskRunner` 执行传输任务，归档目录位于 `/data/image-tar` |
 | 主机接入 | `admin/service/HostService.*`、`HostAgentService`、`HostFileService`、`HostUsageService`、`HostSummaryService`、`sdk/engine/*` | 主机登记、TCP/SSH/代理连接、主机 Agent、文件与用量 | `DockerClientManager` 统一创建短生命周期 Docker 客户端 |
-| 平台基础设施 | `admin/service/TaskRunner`、`TaskLeaseService`、`TaskLease`、`WorkloadTaskStartupSweeper`、`OperationAuditService`、`admin/config/*` | 长任务执行/租约心跳/重启恢复、配置项、操作审计 | 依赖 open-admin 的 `SysTaskExecutor` / `SysTaskLogService` / `TaskLogRegistry` |
+| 平台基础设施 | `admin/service/TaskRunner`、`TaskLogRegistry`、`TaskTypes`、`TaskLeaseService`、`TaskLease`、`WorkloadTaskStartupSweeper`、`OperationAuditService`、`admin/config/*` | 长任务执行/租约心跳/重启恢复、配置项、操作审计 | 依赖 open-admin 的 `TaskLog` 日志写入与 `LogKeyPermissionProvider` 扩展点 |
 
 ## 长任务模型
 
-1. 所有后台长任务统一走 `TaskRunner.submit(...)`，底层使用框架 `SysTaskExecutor`：
-   - 有界线程池（`sys-task-` 前缀，队列上限 200），避免任务无限堆积；
-   - 统一写 `t_task_log`、`TaskLogRegistry` 登记、`TaskLog` 日志文件绑定与异常收尾；
-   - 提交失败时补齐任务失败终态，不会留下永久 RUNNING 记录。
-2. `TaskLeaseService` 在 `t_task_lease` 表记录任务租约，每 15 秒续期心跳；启动时把遗留 RUNNING 租约标记为 EXPIRED，并配合 `WorkloadTaskStartupSweeper` 把构建/部署业务表中的处理中记录标记失败。
-3. 业务表（`BuildLog` / `DeployLog` / `ImageDownloadRecord`）记录业务结果，`SysTaskLog` 记录通用任务状态，二者由同一执行器在同一任务线程内先后收尾。
+1. 所有后台长任务统一走 `TaskRunner.submit(...)`：
+   - 有界线程池（`docker-task-` 前缀，队列上限 200），避免任务无限堆积；
+   - 统一做 `TaskLogRegistry` 运行登记、`TaskLog` 日志绑定与异常收尾，并维护 `t_task_lease` 租约；
+   - 提交失败时补齐失败终态，不会留下永久 RUNNING 记录。
+2. `TaskLeaseService` 在 `t_task_lease` 表记录任务类型、租约心跳与终态，每 15 秒续期；启动时把遗留 RUNNING 租约标记为 EXPIRED，并配合 `WorkloadTaskStartupSweeper` 把构建/部署业务表中的处理中记录标记失败。
+3. 业务表（`BuildLog` / `DeployLog` / `ImageDownloadRecord`）记录业务结果；任务日志仍写入 `${logging.file.path}/task/{logId}.log`。日志查看经 `/admin/ws/task-log/{logId}` 或 `/admin/sys/log/raw/task/{logId}`，由 `TaskLease` 记录 + `TaskTypes.permissionOf(type)` 鉴权（WS 见 `TaskLogHandshakeInterceptor`，HTTP 见 `TaskLogPermissionProvider`）。
 
 ## 应用部署流程
 

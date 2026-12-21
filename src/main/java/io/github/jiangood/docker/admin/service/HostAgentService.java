@@ -18,12 +18,10 @@ import io.github.jiangood.docker.admin.dto.AgentUpdateCheckVo;
 import io.github.jiangood.docker.admin.dto.HostAgentVo;
 import io.github.jiangood.docker.admin.entity.Host;
 import io.github.jiangood.docker.admin.service.registry.RegistryV2Client;
-import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
 import io.github.jiangood.docker.admin.util.AgentImageUtils;
 import io.github.jiangood.docker.admin.util.HostRootPolicy;
 import io.github.jiangood.docker.admin.util.ImageUrlUtils;
 import io.github.jiangood.docker.admin.util.PlatformVersion;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
 import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
 import io.github.jiangood.docker.sdk.engine.DockerClientManager;
 import io.github.jiangood.docker.sdk.engine.DefaultCallback;
@@ -65,8 +63,8 @@ public class HostAgentService {
 
     public static final String CONTAINER_NAME = "docker-admin-agent";
 
-    /** 任务类型（任务中心展示与 logId 前缀），见 {@link SysTaskLog#TYPE_AGENT_DEPLOY}。 */
-    private static final String TASK_TYPE = SysTaskLog.TYPE_AGENT_DEPLOY;
+    /** 任务类型（logId 前缀与日志权限映射依据）。 */
+    private static final String TASK_TYPE = TaskTypes.AGENT_DEPLOY;
 
     public static final String LABEL_AGENT = "io.github.jiangood.docker-admin.agent";
     public static final String LABEL_ROOT = LABEL_AGENT + ".root";
@@ -312,10 +310,9 @@ public class HostAgentService {
      * <p>
      * 首次部署要拉取约 260 MB 的 agent 镜像，同步阻塞会让 HTTP 请求挂几分钟，因此走任务。
      *
-     * @param action 任务描述（部署辅助容器 / 更新辅助容器 / 切换挂载目录），任务中心标题用
      * @return logId，前端用它打开实时日志
      */
-    public String startDeploy(Host host, String requestedRoot, String requestedTag, boolean recreate, String action) {
+    public String startDeploy(Host host, String requestedRoot, String requestedTag, boolean recreate) {
         // 参数校验保持同步：目录不合法、主机不存在等错误直接返回给前端，不产生任务记录
         String root = HostRootPolicy.normalizeRoot(
                 StrUtil.blankToDefault(StrUtil.trimToNull(requestedRoot),
@@ -325,10 +322,9 @@ public class HostAgentService {
                 StrUtil.blankToDefault(StrUtil.trimToNull(requestedTag),
                         hostAgentConfigService.resolveImageTag(host.getId())));
 
-        String title = host.getName() + " · " + action + "（" + root + "）";
         String hostId = host.getId();
-        // 参数在请求线程校验完毕，实际部署交给统一长任务执行器（有界线程池 + 任务记录/租约）
-        return taskRunner.submit(null, TASK_TYPE, title, "host:list", () -> {
+        // 参数在请求线程校验完毕，实际部署交给统一长任务执行器（有界线程池 + 任务租约）
+        return taskRunner.submit(null, TASK_TYPE, () -> {
             Host latest = hostService.findById(hostId)
                     .orElseThrow(() -> new BusinessException("主机不存在或已删除"));
             fileLog.info("开始部署主机 {} 的辅助容器", latest.getName());
@@ -559,11 +555,13 @@ public class HostAgentService {
 
         try {
             fileLog.info("拉取辅助镜像 {}{}", image, exists ? "（尝试更新）" : "");
-            // DefaultCallback 会把逐层进度写入当前任务的日志文件（bind 同一个 logId），
-            // 并登记为可中断资源：任务中心点「取消」时关掉响应流即可中断拉取
-            String logId = TaskLog.currentKey();
-            DefaultCallback<PullResponseItem> callback = new DefaultCallback<>("task/" + logId);
-            taskLogRegistry.register(logId, callback);
+            // DefaultCallback 会把逐层进度写入当前任务的日志文件（bind 同一个 key），
+            // 并登记为可中断资源，便于任务取消时关闭响应流
+            String logKey = TaskLog.currentKey();
+            DefaultCallback<PullResponseItem> callback = new DefaultCallback<>(logKey);
+            if (logKey != null && logKey.startsWith("task/")) {
+                taskLogRegistry.register(logKey.substring("task/".length()), callback);
+            }
             client.pullImageCmd(repoOf(image)).withTag(tagOf(image)).exec(callback).awaitCompletion();
             fileLog.info("镜像已就绪");
         } catch (Exception e) {

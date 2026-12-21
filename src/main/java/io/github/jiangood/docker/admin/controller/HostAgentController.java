@@ -58,7 +58,7 @@ public class HostAgentController {
     @PostMapping("deploy")
     public AjaxResult deploy(String id, String root, String tag, Boolean recreate) {
         Host host = requireHost(id);
-        String logId = hostAgentService.startDeploy(host, root, tag, recreate != null && recreate, "部署辅助容器");
+        String logId = hostAgentService.startDeploy(host, root, tag, recreate != null && recreate);
         return AjaxResult.ok().data(logId).msg("部署已开始");
     }
 
@@ -74,7 +74,7 @@ public class HostAgentController {
         Host host = requireHost(id);
         Assert.hasText(root, "请填写宿主机目录");
         String normalized = HostRootPolicy.normalizeRoot(root);
-        String logId = hostAgentService.startDeploy(host, normalized, null, false, "切换挂载目录");
+        String logId = hostAgentService.startDeploy(host, normalized, null, false);
         return AjaxResult.ok().data(logId).msg("切换已开始");
     }
 

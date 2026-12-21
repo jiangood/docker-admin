@@ -437,7 +437,7 @@ export default class extends React.Component {
                       onCancel={() => this.setState({updateOpen: false})}>
             <Typography.Paragraph>
                 注册中心里该 tag 已有新镜像。将按当前 tag 重新拉取镜像并重建辅助容器，
-                终端会话会中断并自动重连。任务在后台执行，确认后弹窗会切换为实时日志（任务中心也可查看）。
+                终端会话会中断并自动重连。任务在后台执行，确认后弹窗会切换为实时日志。
             </Typography.Paragraph>
             <div style={{fontSize: 12, lineHeight: 1.8}}>
                 <div>镜像：<code>{(check && check.image) || '-'}</code></div>

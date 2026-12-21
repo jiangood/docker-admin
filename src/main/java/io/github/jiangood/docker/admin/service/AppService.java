@@ -31,7 +31,6 @@ import io.github.jiangood.docker.admin.entity.Host;
 import io.github.jiangood.docker.admin.entity.ImageTag;
 import io.github.jiangood.docker.admin.entity.Project;
 import io.github.jiangood.docker.admin.util.ImageUrlUtils;
-import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
 import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
 import io.github.jiangood.docker.sdk.engine.DefaultCallback;
 import io.github.jiangood.docker.sdk.engine.DockerClientManager;
@@ -638,8 +637,7 @@ public class AppService extends BaseService<App> {
         DeployLog savedLog = deployLogRepository.saveAndFlush(deployLog);
 
         try {
-            taskRunner.submit(savedLog.getId(), SysTaskLog.TYPE_DEPLOY,
-                    latest.getName() + " · 部署", "app:view",
+            taskRunner.submit(savedLog.getId(), TaskTypes.DEPLOY,
                     () -> doDeploy(latest, forcePull, trigger, migrationTargetHost, savedLog));
         } catch (RuntimeException e) {
             // 任务未能进入执行器：部署记录补成失败终态，调用方会释放部署锁

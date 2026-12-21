@@ -8,9 +8,7 @@ import com.github.dockerjava.api.model.BuildResponseItem;
 import io.github.jiangood.docker.admin.dto.BuildTestRequest;
 import io.github.jiangood.docker.admin.entity.Host;
 import io.github.jiangood.docker.admin.entity.Registry;
-import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
 import io.github.jiangood.docker.admin.util.BuildContextUtils;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
 import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
 import io.github.jiangood.docker.base.tool.GitCredential;
 import io.github.jiangood.docker.base.tool.GitTool;
@@ -106,10 +104,8 @@ public class BuildTestService {
         if (!runningLogId.compareAndSet(null, logId)) {
             throw new BusinessException("已有构建测试任务正在运行，请先等待完成或取消");
         }
-        String title = "构建测试 " + StrUtil.sub(StrUtil.trim(p.getGitUrl()), 0, 120);
         try {
-            taskRunner.submit(logId, SysTaskLog.TYPE_BUILD_TEST, title, "build-test:view",
-                    () -> runBuild(logId, p));
+            taskRunner.submit(logId, TaskTypes.BUILD_TEST, () -> runBuild(logId, p));
         } catch (RuntimeException e) {
             // 提交失败时释放占位，避免下次触发被卡住
             runningLogId.compareAndSet(logId, null);

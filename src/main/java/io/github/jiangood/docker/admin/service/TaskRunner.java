@@ -2,65 +2,114 @@ package io.github.jiangood.docker.admin.service;
 
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
-import io.github.jiangood.openadmin.modules.task.service.SysTaskExecutor;
-import io.github.jiangood.openadmin.modules.task.service.SysTaskLogService;
-import lombok.RequiredArgsConstructor;
+import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
+import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
+import org.springframework.util.Assert;
+
+import java.util.regex.Pattern;
 
 /**
- * 统一长任务提交入口：把长任务交给框架 {@link SysTaskExecutor} 的有界线程池执行，
- * 由其负责 t_task_log 持久化、TaskLogRegistry 登记、日志文件绑定与异常收尾；
- * 本类额外维护 {@link TaskLeaseService} 的数据库租约心跳。
+ * 统一长任务提交入口：有界线程池执行、租约心跳、运行登记、日志文件绑定与异常收尾。
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class TaskRunner {
 
-    private final SysTaskExecutor sysTaskExecutor;
-    private final SysTaskLogService taskLogService;
-    private final TaskLogRegistry taskLogRegistry;
+    private static final Pattern LOG_ID_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
+
+    @FunctionalInterface
+    public interface TaskWork {
+        void run() throws Exception;
+    }
+
     private final TaskLeaseService taskLeaseService;
 
+    private final TaskLogRegistry taskLogRegistry;
+
+    private final ThreadPoolTaskExecutor executor;
+
+    public TaskRunner(TaskLeaseService taskLeaseService, TaskLogRegistry taskLogRegistry) {
+        Assert.notNull(taskLeaseService, "taskLeaseService 不能为空");
+        Assert.notNull(taskLogRegistry, "taskLogRegistry 不能为空");
+        this.taskLeaseService = taskLeaseService;
+        this.taskLogRegistry = taskLogRegistry;
+
+        ThreadPoolTaskExecutor tp = new ThreadPoolTaskExecutor();
+        tp.setCorePoolSize(4);
+        tp.setMaxPoolSize(16);
+        tp.setQueueCapacity(200);
+        tp.setThreadNamePrefix("docker-task-");
+        tp.setWaitForTasksToCompleteOnShutdown(true);
+        tp.setAwaitTerminationSeconds(30);
+        tp.initialize();
+        this.executor = tp;
+    }
+
     /**
-     * 提交一个长任务并立即返回 logId。任务在框架的有界线程池中异步执行。
+     * 提交一个长任务并立即返回 logId。
      *
      * @param logId 期望的任务标识；为空时按 {@code type-随机串} 生成
      */
-    public String submit(String logId, String type, String title, String permission, SysTaskExecutor.TaskWork work) {
-        String id = StrUtil.isBlank(logId) ? type + "-" + RandomUtil.randomString(16) : logId;
+    public String submit(String logId, String type, TaskWork work) {
+        Assert.hasText(type, "任务类型不能为空");
+        Assert.notNull(work, "任务体不能为空");
+
+        String id = StrUtil.isBlank(logId)
+                ? type + "-" + RandomUtil.randomString(16)
+                : logId.trim();
+        Assert.isTrue(LOG_ID_PATTERN.matcher(id).matches(),
+                "logId 不合法（仅允许字母、数字、-、_，长度 1-64）: " + logId);
+
         taskLeaseService.begin(id, type);
+        taskLogRegistry.start(id);
         try {
-            sysTaskExecutor.submit(id, type, title, permission, () -> {
-                boolean success = false;
-                String error = null;
-                try {
-                    work.run();
-                    success = true;
-                } catch (Exception e) {
-                    error = StrUtil.blankToDefault(e.getMessage(), e.getClass().getSimpleName());
-                    throw e;
-                } finally {
-                    taskLeaseService.finish(id, success, error);
-                }
-            });
+            executor.execute(() -> execute(id, work));
             return id;
         } catch (RuntimeException e) {
-            // 例如线程池队列已满 / 任务记录已存在：把租约与框架任务登记都收尾到失败状态
             taskLeaseService.finish(id, false, e.getMessage());
-            try {
-                taskLogRegistry.finish(id);
-            } catch (Exception ignored) {
-                // ignore
-            }
-            try {
-                taskLogService.finish(id, false, e.getMessage());
-            } catch (Exception ignored) {
-                // ignore
-            }
+            taskLogRegistry.finish(id);
             throw e;
         }
+    }
+
+    private void execute(String logId, TaskWork work) {
+        taskLogRegistry.start(logId);
+        TaskLog.bind(taskLogKey(logId));
+        boolean success = false;
+        String error = null;
+        try {
+            work.run();
+            success = true;
+        } catch (Exception e) {
+            error = e.getMessage();
+            TaskLog.error("任务失败: {}", error, e);
+        } catch (Throwable t) {
+            error = t.getMessage();
+            try {
+                TaskLog.error("任务失败: {}", error, t);
+            } catch (Throwable ignore) {
+                log.error("任务失败且写日志异常: logId={}", logId, t);
+            }
+        } finally {
+            try {
+                taskLeaseService.finish(logId, success, error);
+            } catch (Exception e) {
+                log.warn("更新任务租约失败: logId={} {}", logId, e.getMessage());
+            }
+            TaskLog.unbind();
+            taskLogRegistry.finish(logId);
+        }
+    }
+
+    public static String taskLogKey(String logId) {
+        return "task/" + logId;
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        executor.shutdown();
     }
 }

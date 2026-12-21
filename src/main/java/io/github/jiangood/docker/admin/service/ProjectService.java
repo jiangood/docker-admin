@@ -28,8 +28,6 @@ import io.github.jiangood.docker.admin.entity.Registry;
 import io.github.jiangood.docker.admin.util.BuildContextUtils;
 import io.github.jiangood.docker.admin.util.ImageUrlUtils;
 import io.github.jiangood.docker.admin.util.VersionUtils;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
-import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
 import io.github.jiangood.docker.sdk.engine.DefaultCallback;
 import io.github.jiangood.docker.sdk.engine.DockerClientManager;
 import io.github.jiangood.openadmin.framework.data.BaseService;
@@ -636,12 +634,10 @@ public class ProjectService extends BaseService<Project> {
         cancelProcessingBuilds(p.getProjectId(), null);
 
         BuildLog buildLog = createProcessingLog(p);
-        String title = buildLog.getProjectName() + " · 构建"
-                + (StrUtil.isNotBlank(buildLog.getBranch()) ? "（分支 " + buildLog.getBranch() + "）" : "");
 
         try {
-            // 通过统一长任务执行器调度：框架负责任务记录、运行登记、日志绑定与异常收尾
-            taskRunner.submit(buildLog.getId(), SysTaskLog.TYPE_BUILD, title, "project:view",
+            // 通过统一长任务执行器调度：负责任务租约、运行登记、日志绑定与异常收尾
+            taskRunner.submit(buildLog.getId(), TaskTypes.BUILD,
                     () -> buildImageWork(p, buildLog.getId()));
             return buildLog.getId();
         } catch (RuntimeException e) {

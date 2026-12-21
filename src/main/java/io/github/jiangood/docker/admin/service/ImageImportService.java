@@ -10,7 +10,6 @@ import com.github.dockerjava.api.model.PushResponseItem;
 import io.github.jiangood.docker.admin.entity.ImageTag;
 import io.github.jiangood.docker.admin.entity.Registry;
 import io.github.jiangood.docker.admin.websocket.TaskLogHandshakeInterceptor;
-import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
 import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
 import io.github.jiangood.docker.sdk.engine.DefaultCallback;
 import io.github.jiangood.docker.sdk.engine.DockerClientManager;
@@ -103,9 +102,8 @@ public class ImageImportService {
      * 后台导入。交给统一长任务执行器运行，异常写入任务日志并把任务记录标记为失败。
      */
     public void importTar(String logId, File tar, String registryId, String imageName, String tag) {
-        String title = "导入镜像归档 " + StrUtil.sub(tar.getName(), 0, 120);
         try {
-            taskRunner.submit(logId, SysTaskLog.TYPE_IMAGE_IMPORT, title, "image:import", () -> {
+            taskRunner.submit(logId, TaskTypes.IMAGE_IMPORT, () -> {
                 DockerClient client = null;
                 boolean success = false;
                 String message = null;

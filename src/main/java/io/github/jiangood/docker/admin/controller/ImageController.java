@@ -10,7 +10,6 @@ import io.github.jiangood.docker.admin.dto.RemoteSyncResult;
 import io.github.jiangood.docker.admin.entity.App;
 import io.github.jiangood.docker.admin.entity.Image;
 import io.github.jiangood.docker.admin.entity.ImageTag;
-import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
 import io.github.jiangood.docker.admin.service.ImageExportRegistry;
 import io.github.jiangood.docker.admin.service.ImageExportService;
 import io.github.jiangood.docker.admin.service.ImageImportRegistry;
@@ -20,7 +19,6 @@ import io.github.jiangood.docker.admin.service.ImageService;
 import io.github.jiangood.docker.admin.service.ImageTagService;
 import io.github.jiangood.docker.admin.service.RegistryService;
 import io.github.jiangood.docker.admin.service.RemoteSyncService;
-import io.github.jiangood.openadmin.modules.task.service.SysTaskLogService;
 import io.github.jiangood.openadmin.framework.data.specification.Spec;
 import io.github.jiangood.openadmin.framework.log.Log;
 import io.github.jiangood.openadmin.framework.perm.HasPermission;
@@ -85,9 +83,6 @@ public class ImageController {
 
     @Resource
     private ImageManualService imageManualService;
-
-    @Resource
-    private SysTaskLogService taskLogService;
 
     @HasPermission("image:view")
     @RequestMapping("page")

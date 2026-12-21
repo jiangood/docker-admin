@@ -1,7 +1,8 @@
 package io.github.jiangood.docker.admin.websocket;
 
-import io.github.jiangood.openadmin.modules.task.repository.SysTaskLogRepository;
-import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
+import io.github.jiangood.docker.admin.dao.TaskLeaseRepository;
+import io.github.jiangood.docker.admin.entity.TaskLease;
+import io.github.jiangood.docker.admin.service.TaskTypes;
 import io.github.jiangood.openadmin.framework.auth.LoginTool;
 import io.github.jiangood.openadmin.framework.config.security.LoginUser;
 import jakarta.annotation.Resource;
@@ -23,8 +24,8 @@ import java.util.regex.Pattern;
  * 与其他 {@code *LogHandshakeInterceptor} 相同的原因：{@code afterConnectionEstablished}
  * 执行时已脱离 HTTP 请求线程、没有 Spring Security 上下文，权限校验必须放在握手拦截器中完成。
  * <p>
- * 鉴权依据是任务记录自身的 {@code permission} 字段（任务登记时写入），
- * 并要求 logId 必须对应一条任务记录——只靠 logId 格式白名单防目录穿越不够，
+ * 鉴权依据是任务租约的类型映射到的查看权限，
+ * 并要求 logId 必须对应一条任务租约——只靠 logId 格式白名单防目录穿越不够，
  * 这里再挡掉「猜一个已存在的日志文件名」的访问。
  */
 @Slf4j
@@ -37,7 +38,7 @@ public class TaskLogHandshakeInterceptor implements HandshakeInterceptor {
     public static final Pattern LOG_ID_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
 
     @Resource
-    private SysTaskLogRepository taskLogRepository;
+    private TaskLeaseRepository taskLeaseRepository;
 
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
@@ -50,14 +51,15 @@ public class TaskLogHandshakeInterceptor implements HandshakeInterceptor {
             return false;
         }
 
-        SysTaskLog task = taskLogRepository.findByLogId(logId).orElse(null);
-        if (task == null) {
+        TaskLease lease = taskLeaseRepository.findByLogId(logId).orElse(null);
+        if (lease == null) {
             log.warn("任务日志 WebSocket 握手被拒绝，任务记录不存在: {}", logId);
             response.setStatusCode(HttpStatus.NOT_FOUND);
             return false;
         }
-        if (!hasPermission(task.getPermission())) {
-            log.warn("任务日志 WebSocket 握手被拒绝，缺少权限或未登录（permission={}，logId={}）", task.getPermission(), logId);
+        String permission = TaskTypes.permissionOf(lease.getType());
+        if (!hasPermission(permission)) {
+            log.warn("任务日志 WebSocket 握手被拒绝，缺少权限或未登录（permission={}，logId={}）", permission, logId);
             response.setStatusCode(HttpStatus.FORBIDDEN);
             return false;
         }

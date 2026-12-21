@@ -2,8 +2,6 @@ package io.github.jiangood.docker.admin.service;
 
 import io.github.jiangood.docker.admin.dao.TaskLeaseRepository;
 import io.github.jiangood.docker.admin.entity.TaskLease;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
-import io.github.jiangood.openadmin.modules.task.service.SysTaskLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -16,8 +14,6 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -25,8 +21,6 @@ class TaskLeaseServiceTest {
 
     @Mock
     TaskLeaseRepository repository;
-    @Mock
-    SysTaskLogService taskLogService;
     @Mock
     TaskLogRegistry taskLogRegistry;
 
@@ -37,7 +31,6 @@ class TaskLeaseServiceTest {
         MockitoAnnotations.openMocks(this);
         service = new TaskLeaseService();
         ReflectionTestUtils.setField(service, "repository", repository);
-        ReflectionTestUtils.setField(service, "taskLogService", taskLogService);
         ReflectionTestUtils.setField(service, "taskLogRegistry", taskLogRegistry);
     }
 
@@ -76,6 +69,5 @@ class TaskLeaseServiceTest {
         assertEquals("平台重启，任务中断", lease.getError());
         verify(repository).saveAll(List.of(lease));
         verify(taskLogRegistry).finish("log-old");
-        verify(taskLogService).finish(eq("log-old"), eq(false), eq("平台重启，任务中断"));
     }
 }

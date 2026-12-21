@@ -7,8 +7,6 @@ import com.github.dockerjava.api.model.PullResponseItem;
 import io.github.jiangood.docker.admin.dto.ImageExportTaskView;
 import io.github.jiangood.docker.admin.entity.ImageTag;
 import io.github.jiangood.docker.admin.websocket.TaskLogHandshakeInterceptor;
-import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
 import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
 import io.github.jiangood.docker.sdk.engine.DefaultCallback;
 import jakarta.annotation.Resource;
@@ -93,7 +91,7 @@ public class ImageExportService {
     public void export(String logId, String imageUrl, String tag) {
         String fullUrl = imageUrl + ":" + tag;
         try {
-            taskRunner.submit(logId, SysTaskLog.TYPE_IMAGE_EXPORT, "导出镜像 " + fullUrl, "image:export", () -> {
+            taskRunner.submit(logId, TaskTypes.IMAGE_EXPORT, () -> {
                 DockerClient client = null;
                 File target = null;
                 boolean success = false;
