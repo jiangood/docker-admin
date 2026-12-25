@@ -739,126 +739,109 @@ export default class extends React.Component {
     const showAutoConfig = !!gitlabSource || !!project.webhookAuto
 
     return (<div className='page-card page-card-wide'>
-      <Row gutter={16} align='top'>
-        <Col xs={24} lg={15} xl={17} xxl={18}>
-          <Descriptions column={1} size='small' bordered styles={{label: {whiteSpace: 'nowrap'}}}>
-            <Descriptions.Item label='Webhook 地址'>
+      <div style={{maxWidth: 720}}>
+        <Space direction='vertical' size={16} style={{width: '100%'}}>
+          <Card
+            size='small'
+            title='Webhook 地址'
+            extra={<Popconfirm
+              title='重置 Webhook 令牌？'
+              description='旧地址会立即失效，需同步更新代码仓库中的 Webhook；若已开启自动配置，会同时删除仓库上的旧 Webhook 并关闭自动配置。'
+              okText='重置'
+              cancelText='取消'
+              onConfirm={this.resetWebhook}>
+              <Button size='small' disabled={!canManage}>重置令牌</Button>
+            </Popconfirm>}>
+            <Space direction='vertical' size={8} style={{width: '100%'}}>
+              <Typography.Text copyable={{text: this.webhookUrl()}} code style={{wordBreak: 'break-all'}}>
+                {this.webhookUrl()}
+              </Typography.Text>
+              <Typography.Text type='secondary'>
+                在代码仓库添加 Webhook，事件勾选 Push 与 Tag push；所有触发的构建均使用系统默认构建节点。
+              </Typography.Text>
+            </Space>
+          </Card>
+
+          <Card size='small' title='触发规则'>
+            <Space direction='vertical' size={12} style={{width: '100%'}}>
               <Space wrap>
-                <Typography.Text copyable={{text: this.webhookUrl()}} code style={{wordBreak: 'break-all'}}>
-                  {this.webhookUrl()}
-                </Typography.Text>
-                <Popconfirm
-                  title='重置 Webhook 令牌？'
-                  description='旧地址会立即失效，需要同步更新代码仓库中的 Webhook；若已开启自动配置，会同时删除仓库上的旧 Webhook 并关闭自动配置。'
-                  okText='重置'
-                  cancelText='取消'
-                  onConfirm={this.resetWebhook}>
-                  <Button size='small' disabled={!canManage}>重置令牌</Button>
-                </Popconfirm>
-              </Space>
-            </Descriptions.Item>
-
-            <Descriptions.Item label='说明'>
-              <Space direction='vertical' size={4}>
+                <Checkbox checked disabled readOnly>tag 推送</Checkbox>
                 <Typography.Text type='secondary'>
-                  推送形如 vX.Y.Z 的 tag 会构建对应版本，镜像版本即 tag 名。
-                </Typography.Text>
-                <Typography.Text type='secondary'>
-                  勾选「分支推送」后，仅推送所配置的分支才会构建该分支最新代码，镜像版本为
-                  「分支名-年月日-时分-提交 id」并更新 latest。
-                </Typography.Text>
-                {project.latestOnly && (
-                  <Typography.Text type='secondary'>
-                    已开启「仅构建 latest」：tag 推送与分支推送都只更新 latest，不产出版本号标签。
-                  </Typography.Text>
-                )}
-                <Typography.Text type='secondary'>
-                  所有 Webhook 触发的构建均使用系统默认构建节点。
-                </Typography.Text>
-                <Typography.Text type='secondary'>
-                  手动配置时，把上面的地址填入代码仓库的 Webhook，事件勾选 Push 与 Tag push。
+                  vX.Y.Z 形式的 tag 始终构建，镜像版本即 tag 名
                 </Typography.Text>
               </Space>
-            </Descriptions.Item>
-
-            <Descriptions.Item label='推送触发'>
-              <Space direction='vertical' size='small' style={{width: '100%'}}>
-                <Space wrap>
-                  <Checkbox checked disabled readOnly>tag 推送</Checkbox>
-                  <Typography.Text type='secondary'>vX.Y.Z 形式的 tag 始终构建，暂不支持关闭</Typography.Text>
-                </Space>
-                <Space wrap>
-                  <Checkbox
-                    checked={!!project.webhookBranch}
-                    disabled={!canManage || webhookBranchLoading}
-                    onChange={e => this.toggleBranchBuild(e.target.checked)}
-                  >分支推送</Checkbox>
-                  <Typography.Text type='secondary'>仅构建下列分支的最新代码</Typography.Text>
-                </Space>
-                {project.webhookBranch && (
-                  <div style={{paddingLeft: 24}}>
-                    <Space.Compact style={{maxWidth: 480, width: '100%'}}>
-                      <Input
-                        value={this.branchText()}
-                        disabled={!canManage}
-                        placeholder='默认 master,main'
-                        onChange={e => this.setState({webhookBranchesText: e.target.value})}
-                        onPressEnter={this.saveBranches}
-                      />
-                      <Button
-                        onClick={this.saveBranches}
-                        loading={webhookBranchLoading}
-                        disabled={!canManage}
-                      >保存</Button>
-                    </Space.Compact>
-                  </div>
-                )}
+              <Space wrap>
+                <Checkbox
+                  checked={!!project.webhookBranch}
+                  disabled={!canManage || webhookBranchLoading}
+                  onChange={e => this.toggleBranchBuild(e.target.checked)}
+                >分支推送</Checkbox>
                 <Typography.Text type='secondary'>
-                  多个分支用英文逗号分隔，留空默认 master,main。
+                  构建分支最新代码，镜像版本为「分支名-时间-提交 id」并更新 latest
                 </Typography.Text>
-                {!canManage && (
-                  <Typography.Text type='secondary'>缺少 Webhook 权限，仅可查看。</Typography.Text>
-                )}
               </Space>
-            </Descriptions.Item>
-          </Descriptions>
-        </Col>
+              {project.webhookBranch && (
+                <div style={{paddingLeft: 24}}>
+                  <Space.Compact style={{maxWidth: 480, width: '100%'}}>
+                    <Input
+                      value={this.branchText()}
+                      disabled={!canManage}
+                      placeholder='默认 master,main，多个分支用英文逗号分隔'
+                      onChange={e => this.setState({webhookBranchesText: e.target.value})}
+                      onPressEnter={this.saveBranches}
+                    />
+                    <Button
+                      onClick={this.saveBranches}
+                      loading={webhookBranchLoading}
+                      disabled={!canManage}
+                    >保存</Button>
+                  </Space.Compact>
+                </div>
+              )}
+              {project.latestOnly && (
+                <Typography.Text type='secondary'>
+                  已开启「仅构建 latest」：tag 推送与分支推送都只更新 latest，不产出版本号标签。
+                </Typography.Text>
+              )}
+              {!canManage && (
+                <Typography.Text type='secondary'>缺少 Webhook 权限，仅可查看。</Typography.Text>
+              )}
+            </Space>
+          </Card>
 
-        {showAutoConfig && (
-          <Col xs={24} lg={9} xl={7} xxl={6}>
+          {showAutoConfig && (
             <Card
               size='small'
-              title='GitLab 自动配置'
-              extra={<Tag color={project.webhookAuto ? 'success' : 'default'}>
-                {project.webhookAuto ? '已开启' : '未开启'}
-              </Tag>}>
-              <Space direction='vertical' size='small' style={{width: '100%'}}>
-                <Space wrap>
-                  <Switch
-                    checked={!!project.webhookAuto}
-                    loading={webhookAutoLoading}
-                    disabled={!canManage || (sshOnly && !project.webhookAuto)}
-                    onChange={this.toggleWebhook}
-                  />
-                  <Typography.Text type='secondary'>
-                    {project.webhookAuto ? '已在本项目的 GitLab 仓库上创建' : '开启后自动创建，关闭时删除'}
-                  </Typography.Text>
-                </Space>
-                <Typography.Text type='secondary' style={{fontSize: 12}}>
+              title={<Space size={8}>
+                GitLab 自动配置
+                <Tag color={project.webhookAuto ? 'success' : 'default'} style={{marginInlineEnd: 0}}>
+                  {project.webhookAuto ? '已开启' : '未开启'}
+                </Tag>
+              </Space>}
+              extra={<Switch
+                checked={!!project.webhookAuto}
+                loading={webhookAutoLoading}
+                disabled={!canManage || (sshOnly && !project.webhookAuto)}
+                onChange={this.toggleWebhook}
+              />}>
+              <Space direction='vertical' size={8} style={{width: '100%'}}>
+                <Typography.Text type='secondary'>
                   {sshOnly
                     ? '当前代码源使用 SSH 私钥，无法调用 GitLab API，请改为访问令牌或账号密码。'
-                    : '需要代码源访问令牌（api 权限）或账号密码。其他类型代码源请手动添加 Webhook。'}
+                    : (project.webhookAuto
+                      ? '已在本项目的 GitLab 仓库上创建，关闭时自动删除。'
+                      : '开启后在本项目的 GitLab 仓库上自动创建，关闭时删除；其他类型代码源请手动配置。')}
                 </Typography.Text>
                 {!gitlabSource && (
-                  <Typography.Text type='warning' style={{fontSize: 12}}>
+                  <Typography.Text type='warning'>
                     未匹配到 GitLab 代码源，建议关闭并到【设置-代码源】检查。
                   </Typography.Text>
                 )}
               </Space>
             </Card>
-          </Col>
-        )}
-      </Row>
+          )}
+        </Space>
+      </div>
     </div>)
   }
 
