@@ -6,7 +6,7 @@
 
 | 边界 | 主要代码位置 | 职责 | 对外依赖 |
 |---|---|---|---|
-| 应用编排 | `admin/service/AppService.*`、`DeploymentBackupSupport`、`AppConfigVersion`、`AppController` | 应用配置、部署编排、滚动/回滚、配置版本快照、健康检查 | 通过 `DockerClientManager` 操作容器，通过 `TaskRunner` 执行部署任务 |
+| 应用编排 | `admin/service/AppService.*`、`DeploymentBackupSupport`、`AppController` | 应用配置、部署编排、滚动/回滚、健康检查 | 通过 `DockerClientManager` 操作容器，通过 `TaskRunner` 执行部署任务 |
 | 容器执行 | `admin/service/ContainerService.*`、`ContainerController`、`websocket/Container*` | 容器列表 / inspect / stats / 日志 / 终端 / 文件 / 启停删 | 只依赖主机连接与容器 ID，不感知应用编排状态 |
 | 构建流水线 | `admin/service/ProjectService.*`、`BuildTestService`、`BuildLogService`、`ProjectController`、`BuildLogController` | Git 克隆、Docker 构建、推送、构建测试、构建历史 | 通过 `TaskRunner` 执行构建任务，失败/成功事件通知应用编排 |
 | 镜像传输 | `admin/service/ImageDownloadService.*`、`ImageExportService`、`ImageImportService`、`HostImageExportService`、`DataRetentionService` | 镜像拉取/保存/导入/导出、归档存取与存储治理 | 通过 `TaskRunner` 执行传输任务，归档目录位于 `/data/image-tar` |
@@ -28,11 +28,9 @@
 2. 先拉取镜像、解析并校验全部容器配置（端口 / 挂载 / 环境变量 / 设备 / bind 探测），再操作旧容器。
 3. **无公网端口映射的 bridge 应用**：采用滚动方式先启动带临时名称的新容器 → 可选健康检查 → 停止并备份旧容器 → 新容器改回正式名称。
    有公网端口映射的应用由于宿主端口互斥，仍采用「停止并备份旧容器 → 启动新容器 → 健康检查」。
-4. 健康检查通过且（迁移场景）数据库主机归属切换成功后，才清理旧容器备份并记录配置版本快照；
+4. 健康检查通过且（迁移场景）数据库主机归属切换成功后，才清理旧容器备份；
    任意失败步骤都会删除新容器，并把旧容器改回原名、恢复原运行状态。
 5. 主机迁移先在目标主机完成部署与启动，成功后才切换 `app.host` 并清理原主机旧容器。
-6. 每次成功部署保存一份 `AppConfigVersion` 快照，可通过 `api/app/configVersions` 查看、
-   `api/app/rollbackConfig` 回滚到历史版本并重新部署。
 
 ## 资源与存储治理
 

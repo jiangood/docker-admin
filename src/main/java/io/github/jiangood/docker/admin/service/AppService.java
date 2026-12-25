@@ -15,7 +15,6 @@ import com.github.dockerjava.api.exception.NotFoundException;
 import com.github.dockerjava.api.model.*;
 import io.github.jiangood.docker.admin.BuildSuccessEvent;
 import io.github.jiangood.docker.admin.config.DockerSettings;
-import io.github.jiangood.docker.admin.dao.AppConfigVersionRepository;
 import io.github.jiangood.docker.admin.dao.AppRepository;
 import io.github.jiangood.docker.admin.dao.DeployLogRepository;
 import io.github.jiangood.docker.admin.dao.HostRepository;
@@ -23,7 +22,6 @@ import io.github.jiangood.docker.admin.dto.ContainerVo;
 import io.github.jiangood.docker.admin.dto.ConvertToAppVo;
 import io.github.jiangood.docker.admin.dto.ImageConfigMetaVo;
 import io.github.jiangood.docker.admin.entity.App;
-import io.github.jiangood.docker.admin.entity.AppConfigVersion;
 import io.github.jiangood.docker.admin.entity.BuildLog;
 import io.github.jiangood.docker.admin.entity.DeployLog;
 import io.github.jiangood.docker.admin.entity.DeployTrigger;
@@ -109,9 +107,6 @@ public class AppService extends BaseService<App> {
 
     @Resource
     DeploymentBackupSupport deployBackupSupport;
-
-    @Resource
-    AppConfigVersionRepository appConfigVersionRepository;
 
     /**
      * 应用分页查询：组织数据范围条件在服务层统一追加。
@@ -944,7 +939,6 @@ public class AppService extends BaseService<App> {
 
             // 新容器已经启动并完成必要的主机归属切换，本次部署视为成功；后续旧容器清理均为尽力而为。
             success = true;
-            recordConfigVersion(app, trigger, tag);
 
             if (migration) {
                 fileLog.info("应用已切换到目标主机：{}", migrationTargetHost.getName());
@@ -1096,65 +1090,6 @@ public class AppService extends BaseService<App> {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("健康检查被中断", e);
             }
-        }
-    }
-
-    /**
-     * 部署成功后记录一份配置版本快照，用于查看历史与一键回滚。
-     */
-    private void recordConfigVersion(App app, DeployTrigger trigger, String imageTag) {
-        try {
-            List<AppConfigVersion> history =
-                    appConfigVersionRepository.findByAppIdOrderByVersionNoAsc(app.getId());
-            int nextVersion = history.isEmpty() || history.get(history.size() - 1).getVersionNo() == null
-                    ? 1 : history.get(history.size() - 1).getVersionNo() + 1;
-            AppConfigVersion version = new AppConfigVersion();
-            version.setAppId(app.getId());
-            version.setVersionNo(nextVersion);
-            version.setAppName(app.getName());
-            version.setImageUrl(app.getImageUrl());
-            version.setImageTag(StrUtil.isNotBlank(imageTag) ? imageTag : app.getImageTag());
-            version.setTriggerType(trigger == null ? DeployTrigger.MANUAL.name() : trigger.name());
-            version.setConfigJson(JsonTool.toJson(app.getConfig()));
-            appConfigVersionRepository.save(version);
-        } catch (Exception e) {
-            log.warn("保存应用 {} 配置版本失败: {}", app.getId(), e.getMessage());
-        }
-    }
-
-    /**
-     * 应用配置版本历史，最新在前。
-     */
-    public List<AppConfigVersion> listConfigVersions(String appId) {
-        return appConfigVersionRepository.findByAppIdOrderByVersionNoDesc(appId);
-    }
-
-    /**
-     * 回滚到指定配置版本：恢复该版本的镜像 tag 与容器配置，并触发一次重新部署。
-     */
-    public App rollbackToVersion(String appId, String versionId) {
-        App app = requireApp(appId);
-        AppConfigVersion version = appConfigVersionRepository.findById(versionId).orElse(null);
-        Assert.notNull(version, "配置版本不存在");
-        Assert.isTrue(appId.equals(version.getAppId()), "配置版本不属于该应用");
-        if (!tryAcquireDeploy(appId)) {
-            throw new BusinessException("应用「" + app.getName() + "」正在部署中，请等待本次部署结束");
-        }
-        try {
-            if (StrUtil.isNotBlank(version.getImageTag())) {
-                app.setImageTag(version.getImageTag());
-            }
-            if (StrUtil.isNotBlank(version.getConfigJson())) {
-                App.AppConfig cfg = JsonTool.jsonToBean(version.getConfigJson(), App.AppConfig.class);
-                normalizeConfig(cfg);
-                app.setConfig(cfg);
-            }
-            App saved = appRepository.save(app);
-            dispatchDeployLocked(saved, false, DeployTrigger.ROLLBACK, null);
-            return saved;
-        } catch (RuntimeException e) {
-            releaseDeploy(appId);
-            throw e;
         }
     }
 

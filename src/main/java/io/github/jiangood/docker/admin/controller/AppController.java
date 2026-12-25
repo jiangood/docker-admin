@@ -265,28 +265,6 @@ public class AppController {
     }
 
 
-    /**
-     * 应用配置版本历史（每次成功部署后记录一份快照）。
-     */
-    @HasPermission("app:view")
-    @RequestMapping("configVersions")
-    public AjaxResult configVersions(String id) {
-        assertAppAccess(id);
-        return AjaxResult.ok().data(service.listConfigVersions(id));
-    }
-
-    /**
-     * 一键回滚到指定配置版本并触发重新部署。
-     */
-    @Log("应用-配置回滚")
-    @HasPermission("app:deploy")
-    @RequestMapping("rollbackConfig")
-    public AjaxResult rollbackConfig(String id, String versionId) {
-        assertAppAccess(id);
-        service.rollbackToVersion(id, versionId);
-        return AjaxResult.ok().msg("已提交回滚部署");
-    }
-
     @Log("应用-删除")
     @HasPermission("app:delete")
     @RequestMapping("delete")
