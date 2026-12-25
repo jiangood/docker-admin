@@ -39,11 +39,6 @@
     margin-right: auto;
 }
 
-/* 信息较多的页签（如项目详情的「自动触发」）放宽，避免左右两栏被 960 挤压后换行 */
-.page-card-wide {
-    max-width: 1200px;
-}
-
 /* 看板页（首页资源概览 / 欢迎卡）专用：表格列多，960 会横向滚动，直接铺满内容区 */
 .page-card-fluid {
     max-width: 100%;
