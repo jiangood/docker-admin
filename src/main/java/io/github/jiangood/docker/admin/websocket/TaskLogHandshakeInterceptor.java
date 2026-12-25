@@ -19,7 +19,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * 通用任务日志 WebSocket（{@code /admin/ws/task-log/{logId}}）握手鉴权。
+ * 通用任务日志 WebSocket（{@code /api/ws/task-log/{logId}}）握手鉴权。
  * <p>
  * 与其他 {@code *LogHandshakeInterceptor} 相同的原因：{@code afterConnectionEstablished}
  * 执行时已脱离 HTTP 请求线程、没有 Spring Security 上下文，权限校验必须放在握手拦截器中完成。

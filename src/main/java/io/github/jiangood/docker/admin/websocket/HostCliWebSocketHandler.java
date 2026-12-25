@@ -16,7 +16,7 @@ import java.util.Base64;
 import java.util.Map;
 
 /**
- * 主机 Docker CLI WebSocket：{@code /admin/ws/host-cli/{hostId}?session=<token>}。
+ * 主机 Docker CLI WebSocket：{@code /api/ws/host-cli/{hostId}?session=<token>}。
  * <p>
  * 在辅助容器内打开 {@code /bin/sh}，容器内的 {@code docker} 命令通过挂载的宿主机
  * docker.sock 操作宿主机 daemon；宿主机目录挂在 {@code /host}。

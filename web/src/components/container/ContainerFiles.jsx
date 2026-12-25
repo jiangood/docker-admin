@@ -65,7 +65,7 @@ export default class extends React.Component {
     load = path => {
         const {hostId, containerId} = this.props
         this.setState({loading: true, error: null, path})
-        HttpClient.get('admin/container/files', {hostId, containerId, path}, {toastError: false})
+        HttpClient.get('container/files', {hostId, containerId, path}, {toastError: false})
             .then(rs => {
                 this.setState({files: rs.data || [], loading: false})
             })
@@ -105,7 +105,7 @@ export default class extends React.Component {
         const {hostId, containerId} = this.props
         const editable = isEditable(record)
         this.setState({preview: {open: true, name: record.name, path: record.path, content: '', loading: true, editable}})
-        HttpClient.get('admin/container/preview', {hostId, containerId, path: record.path}, {toastError: false})
+        HttpClient.get('container/preview', {hostId, containerId, path: record.path}, {toastError: false})
             .then(rs => this.setState(state => ({
                 preview: {...state.preview, content: rs.data || '', loading: false}
             })))
@@ -128,7 +128,7 @@ export default class extends React.Component {
         const isDir = record.type === 'dir'
         const hide = message.loading('下载中…', 0)
         HttpClient.download({
-            url: isDir ? 'admin/container/downloadDir' : 'admin/container/download',
+            url: isDir ? 'container/downloadDir' : 'container/download',
             params: {hostId, containerId, path: record.path},
             fileName: isDir ? record.name + '.tar' : record.name,
         }).catch(() => {
@@ -138,7 +138,7 @@ export default class extends React.Component {
     /** 删除容器内文件 / 目录（递归），容器内需有 rm 命令。 */
     remove = record => {
         const {hostId, containerId} = this.props
-        HttpClient.get('admin/container/deleteFile', {hostId, containerId, path: record.path}, {toastError: false})
+        HttpClient.get('container/deleteFile', {hostId, containerId, path: record.path}, {toastError: false})
             .then(rs => {
                 message.success(rs.message || '已删除')
                 this.refresh()
@@ -159,7 +159,7 @@ export default class extends React.Component {
             form.append('file', file)
             this.uploadingCount += 1
             this.setState({uploading: true})
-            HttpClient.post('admin/container/upload', form, {hostId, containerId, path})
+            HttpClient.post('container/upload', form, {hostId, containerId, path})
                 .then(rs => {
                     message.success(rs.message || `已上传 ${file.name}`)
                     this.refresh()
@@ -186,7 +186,7 @@ export default class extends React.Component {
         this.setState({
             edit: {open: true, isNew: false, name: record.name, path: record.path, content: '', loading: true, saving: false}
         })
-        HttpClient.get('admin/container/preview', {hostId, containerId, path: record.path}, {toastError: false})
+        HttpClient.get('container/preview', {hostId, containerId, path: record.path}, {toastError: false})
             .then(rs => {
                 this.editContent = rs.data || ''
                 this.setState(state => ({edit: {...state.edit, content: rs.data || '', loading: false}}))
@@ -212,7 +212,7 @@ export default class extends React.Component {
         const target = edit.isNew ? joinPath(path, name) : edit.path
         const content = this.editContent == null ? '' : this.editContent
         this.setState(state => ({edit: {...state.edit, saving: true}}))
-        HttpClient.post('admin/container/write', {hostId, containerId, path: target, content}, null, {toastError: false})
+        HttpClient.post('container/write', {hostId, containerId, path: target, content}, null, {toastError: false})
             .then(rs => {
                 message.success(rs.message || '保存成功')
                 this.closeEditor()

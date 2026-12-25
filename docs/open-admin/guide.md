@@ -6,6 +6,7 @@
 - API 参考见 [api.md](api.md)
 - 配置参考见 [config.md](config.md)
 - 开发规范见 [development.md](development.md)
+- 业务项目迁移到 Python 后端见 [migrate-business-to-python.md](migrate-business-to-python.md)
 
 ## 架构设计
 
@@ -31,7 +32,7 @@
 ```
 src/main/java/io/github/jiangood/openadmin/
 ├── framework/          # 框架基础层
-│   ├── spi/            # 扩展点接口（OrgTypeProvider, FileOperator, StartupHook, ConfigProvider, MenuCustomizer）
+│   ├── spi/            # 扩展点接口（OrgTypeProvider, FileOperator, StartupHook, ConfigProvider）
 │   ├── config/         # Spring 配置（Security, JPA, Jackson）
 │   ├── data/           # BaseEntity, BaseRepository, Spec
 │   ├── perm/           # @HasPermission 注解 + 切面
@@ -40,7 +41,7 @@ src/main/java/io/github/jiangood/openadmin/
 │   └── common/         # 通用端点（站点信息、工具）
 ├── util/               # 工具类库（BeanTool, JsonTool, TreeTool, ExcelTool 等）
 └── modules/
-    ├── system/         # 用户/角色/菜单/组织/字典/文件/日志
+    ├── system/         # 用户/角色/菜单/组织/文件/日志
     └── job/            # Quartz 定时任务
 web/
 ├── src/framework/      # @jiangood/open-admin 框架组件库
@@ -62,33 +63,8 @@ web/
 | `FileOperator` | 自定义文件存储后端（默认提供 `LOCAL` / `S3` 两种实现） | `@Component` |
 | `StartupHook` | 系统启动钩子（JPA 建表前/种子数据前后） | `@Component` |
 | `ConfigProvider` | 声明运行时可改的参数项（自动出现在「系统参数」页） | `@Component` |
-| `MenuCustomizer` | 调整登录用户看到的菜单：改名、移动、排序、隐藏（不支持增删） | `@Component` |
 
 实现类被 `@ComponentScan` 自动发现，无需手动注册。
-
-#### 菜单定制示例
-
-```java
-@Component
-public class CvsMenuCustomizer implements MenuCustomizer {
-
-    @Override
-    public void customize(MenuCustomization customization) {
-        // 查看当前菜单（调试用）
-        log.debug("定制前菜单:\n{}", customization.dump());
-
-        customization.rename("cvs-capture", "抓拍管理")
-                     .moveTo("cvs-playback", "cvs-monitor")
-                     .moveBefore("cvs-alarm", "cvs-playback")
-                     .hide("cvs-debug");
-    }
-}
-```
-
-- 整个项目只允许一个 `MenuCustomizer`，多个实现会导致启动失败
-- 隐藏目录时会连同所有后代一起隐藏
-- 定制只影响导航菜单和个人中心快捷菜单，不影响角色授权页、用户权限页，也不改变权限码
-- 菜单隐藏后页面仍可通过 URL 访问，后端 `@HasPermission` 校验照常生效
 
 ### 核心架构模式
 
@@ -125,7 +101,7 @@ public class CvsMenuCustomizer implements MenuCustomizer {
 
 #### 菜单组织与导航布局
 
-菜单由 `menu.yml` / `menu-*.yml` 定义，`/admin/menu-info` 返回完整菜单树。菜单模式（`sys.ui.menu-mode`）默认 `top_side`（顶部+侧边菜单），也可切换为 `top`（全顶部菜单）或 `side`（全侧边菜单），用户可在顶栏「界面设置」中覆盖，管理员可在「系统参数 → 默认界面」设置全局默认：
+菜单由 `menu.yml` / `menu-*.yml` 定义，`/api/menu-info` 返回完整菜单树。菜单模式（`sys.ui.menu-mode`）默认 `top_side`（顶部+侧边菜单），也可切换为 `top`（全顶部菜单）或 `side`（全侧边菜单），用户可在顶栏「界面设置」中覆盖，管理员可在「系统参数 → 默认界面」设置全局默认：
 
 - **全顶部菜单（`top`）**：完整菜单树放在顶栏，子菜单通过悬浮下拉逐级展开，不显示左侧栏；顶栏会额外展示 logo 与系统名称。菜单过多时 antd 自动收进「更多」。该模式不显示快捷菜单入口。
 - **顶部+侧边菜单（`top_side`，默认）**：根级目录作为顶栏一级菜单；左侧只显示当前一级菜单下的子菜单，`children` 节点可继续展开，`type: divider` 节点渲染为分隔线分组。切换一级菜单时保持当前页面，若页面不属于新菜单则左侧不显示高亮。
@@ -140,20 +116,21 @@ public class CvsMenuCustomizer implements MenuCustomizer {
 
 ### 数据字典
 
-- **枚举驱动**：框架内置字典（`approveStatus`、`sex`、`yesNo`、`dataPermType`、`articlePosition`、`fileStatus`）由 Java 枚举自动同步生成——枚举类型标注 `@DictType(code, label)`、常量标注 `@DictItem(label, color?)`（`color` 为预设色名 DEFAULT/PROCESSING/SUCCESS/ERROR/WARNING/RED/BLUE/GREEN/GRAY 或十六进制 `#rgb`/`#rrggbb`，如 `#ff0000`，可省略），每次启动经 `DictSeedSync` 同步，枚举是唯一数据源，无需写 SQL 种子
-- **业务扩展**：业务模块自定义枚举加 `@DictType`/`@DictItem` 后，放在业务基础包下即可自动入字典（启动时自动扫描业务基础包与框架包）；基础包之外的枚举不在自动扫描范围
+- **枚举驱动**：框架内置字典（`approveStatus`、`sex`、`yesNo`、`dataPermType`、`fileStatus`）来自枚举——枚举类型标注 `@DictType(code, label)`、常量标注 `@DictItem(label, color?)`（`color` 为预设色名 DEFAULT/PROCESSING/SUCCESS/ERROR/WARNING/RED/BLUE/GREEN/GRAY 或十六进制 `#rgb`/`#rrggbb`，如 `#ff0000`，可省略），枚举是唯一数据源，无需写 SQL 种子或维护字典表
+- **懒加载**：`DictRegistry` 在首次使用时扫描枚举并缓存到内存（只扫描一次），不落库；`/api/public/login-info` 的 `dictInfo` 返回全量字典项
+- **业务扩展**：业务模块自定义枚举加 `@DictType`/`@DictItem` 后，放在业务基础包下即可自动入字典（启动后首次使用时自动扫描业务基础包与框架包）；基础包之外的枚举不在自动扫描范围
 - **前端使用**：`<FieldDictSelect typeCode="sex" />` 字典选择器；`DictUtils.dictList("sex")` / `DictUtils.dictLabel("sex", "MALE")` / `DictUtils.dictTag("approveStatus", "APPROVED")`
-- **管理界面**：仍可通过字典管理界面维护非枚举类型（业务自建）字典；枚举类型的 label/color 由代码维护
+- **无管理界面**：字典由代码枚举维护，不提供字典类型/字典项的新增、编辑、删除接口与管理页面
 
 ### 其他内置功能
 
 | 功能 | 说明 |
 |------|------|
-| 系统参数 | 运行时可改的全局配置：数据库只存覆盖值，`application.yml` 与代码默认值兜底；页面顶部只读展示最大并发会话数、会话超时、文件存储等启动期配置；业务模块实现 `ConfigProvider` 即可在通用配置页维护自己的参数 |
+| 系统参数 | 运行时可改的全局配置：数据库只存覆盖值，`application.yml` 与代码默认值兜底；页面顶部只读展示会话超时、登录锁定、文件存储等启动期配置；业务模块实现 `ConfigProvider` 即可在通用配置页维护自己的参数 |
 | 定时任务 | 基于 Quartz，动态创建/暂停/恢复，继承 `BaseJob` + `@JobDescription`；返回 `JobResult`（成功/部分成功/跳过/失败/异常/取消），保留期清理与僵死对账 |
 | 文件管理 | `sys.file.store-type` 配置（`LOCAL` / `S3`），统一上传下载预览；临时文件自动清理（TTL 可配置） |
-| 操作日志 | `@Log` 注解 + AOP 切面，异步记录（独立线程池 `operationLogExecutor`）；`@Log.detail` 或 `OperationLogContext` 记录人类可读详情，日志页支持详情列与行详情抽屉；每条日志记录 IP 与浏览器指纹（前端 `HttpClient` 自动附加请求头 `X-Browser-Fingerprint`），日志页可按完整指纹筛选，便于判断是否为同一浏览器；登录/登出及失败登录由框架自动记录 |
-| 在线用户 | 一个登录会话一行，展示账号/姓名/机构/IP/登录时间、最后活跃与最近操作（取自操作日志，按用户 + IP 匹配，可跳转日志），支持强制下线；在线记录在内存，仅单实例部署准确；登录会话默认落盘，正常重启后免登录，在线记录随用户请求自动恢复 |
+| 操作日志 | `@Log` 注解 + AOP 切面，异步记录（独立线程池 `operationLogExecutor`）；`@Log.detail` 或 `OperationLogContext` 记录人类可读详情，日志页支持详情列与行详情抽屉；每条日志记录 IP，登录/登出及失败登录由框架自动记录 |
+| 在线用户 | 一个登录会话一行，展示账号/姓名/机构/IP/登录时间、最后活跃与最近操作（取自操作日志，按用户 + IP 匹配，可跳转日志），支持强制下线；在线记录在内存，仅单实例部署准确，应用重启后需重新登录 |
 | 运行日志查看 | 在线查看日志文件 |
 | 邮件发送 | 内置 QQ/腾讯企业邮/163/126/Outlook/Gmail/阿里企业邮模板；配置在「系统参数 → 邮件发送」，业务注入 `MailService` 即可发送通知邮件，支持 HTML、附件与 HTTP/SOCKS5 代理 |
 
@@ -172,7 +149,7 @@ public class CvsMenuCustomizer implements MenuCustomizer {
 
 | 模块 | 包路径 | 功能 |
 |------|--------|------|
-| system | `modules/system/` | 用户/角色/菜单/组织/字典/文件/日志/在线用户管理 |
+| system | `modules/system/` | 用户/角色/菜单/组织/文件/日志/在线用户管理 |
 | config | `modules/config/` | 运行时可改的全局参数（KV 覆盖 + 元数据注册 + 通用配置页） |
 | job | `modules/job/` | Quartz 定时任务 |
 | logviewer | `modules/logviewer/` | 运行日志在线查看（写入 `FileLog` + 增量读取接口 + 按 key 前缀鉴权） |
@@ -180,7 +157,7 @@ public class CvsMenuCustomizer implements MenuCustomizer {
 
 ## FAQ
 
-**种子数据如何管理？** 框架内置的种子数据（默认字典类型、机构、管理员用户/角色、默认文章、清理任务）在首次启动、JPA 建表完成后由 `SeedDataInitializer`（`framework/config/SeedDataInitializer.java`）写入：每条记录先按 id 判断是否已存在，存在则跳过，不覆盖后续修改，因此可重复启动、幂等执行，且不依赖数据库方言（H2 / MySQL 均可）。
+**种子数据如何管理？** 框架内置的种子数据（机构、管理员用户/角色、清理任务）在首次启动、JPA 建表完成后由 `SeedDataInitializer`（`framework/config/SeedDataInitializer.java`）写入：每条记录先按 id 判断是否已存在，存在则跳过，不覆盖后续修改，因此可重复启动、幂等执行，且不依赖数据库方言（H2 / MySQL 均可）。
 
 **管理员初始密码是什么？** 首次启动创建 `admin` 时，初始密码随机生成（以 `GEN-` 开头）并打印在启动日志中（`WARN` 级别，英文 ASCII 横幅，标记 `[INITIAL-ADMIN-PASSWORD]`，Docker 部署用 `docker logs` 查看），且 `lastPasswordChangeTime` 置空——首次登录成功即被引导强制修改密码（与「管理员重置密码」同一机制）。在密码被修改前，每次启动都会打印 `[ADMIN-PASSWORD-CHECK] ADMIN PASSWORD HAS NOT BEEN CHANGED` 英文横幅提醒（只提醒、不重复输出密码）。用户自行设置的密码不允许以 `GEN-` 开头，因此密码带 `GEN-` 前缀即表示仍是系统生成密码。框架不提供固定默认密码，也不提供配置项固定初始密码。若存量项目升级后启动日志出现 `[ADMIN-PASSWORD-CHECK] LEGACY DEFAULT ADMIN PASSWORD DETECTED`，说明 admin 密码从未改过，下次登录须修改。
 

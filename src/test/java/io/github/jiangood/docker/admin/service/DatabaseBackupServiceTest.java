@@ -129,7 +129,7 @@ class DatabaseBackupServiceTest {
         assertEquals("proxyId", field.getName());
         assertEquals("发送邮件代理", field.getLabel());
         assertEquals("select", field.getValueType());
-        assertEquals("admin/proxy/options", field.getComponentProps().get("url"));
+        assertEquals("proxy/options", field.getComponentProps().get("url"));
     }
 
     private DatabaseBackupService service(JdbcDataSource dataSource) {

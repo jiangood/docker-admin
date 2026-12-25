@@ -1,7 +1,7 @@
 import {Button, Card, Col, Drawer, Form, Input, Row, Select, Space, Tag, Tooltip, Typography, message} from 'antd'
 import {DeleteOutlined, DownloadOutlined} from '@ant-design/icons'
 import React from 'react'
-import {HttpClient, Page, Perm, PermActions, ProTable, UrlUtils} from '@jiangood/open-admin'
+import {apiUrl, HttpClient, Page, Perm, PermActions, ProTable} from '@jiangood/open-admin'
 import LogView from '../../components/LogView'
 import {formatBytes, formatTime} from '../../components/container/utils'
 
@@ -47,7 +47,7 @@ export default class extends React.Component {
     }
 
     loadHosts = () => {
-        HttpClient.get('admin/host/options')
+        HttpClient.get('host/options')
             .then(rs => {
                 if (!this.unmounted) this.setState({hostOptions: rs.data || []})
             })
@@ -65,12 +65,12 @@ export default class extends React.Component {
     }
 
     request = params => {
-        return HttpClient.get('admin/image-download/page', params)
+        return HttpClient.get('image-download/page', params)
     }
 
     submit = values => {
         this.setState({submitting: true})
-        HttpClient.post('admin/image-download/download', values).then(rs => {
+        HttpClient.post('image-download/download', values).then(rs => {
             message.success(rs.message || '下载任务已开始')
             const logId = rs.data
             this.setState({submitting: false, logId, logVisible: true, activeTask: null})
@@ -89,7 +89,7 @@ export default class extends React.Component {
 
     loadTask = logId => {
         if (!logId) return
-        HttpClient.get('admin/image-download/task', {logId}, {toastError: false}).then(rs => {
+        HttpClient.get('image-download/task', {logId}, {toastError: false}).then(rs => {
             if (!this.unmounted && this.state.logId === logId) {
                 this.setState({activeTask: rs.data || null})
             }
@@ -106,7 +106,7 @@ export default class extends React.Component {
 
     /** 同源普通链接，浏览器直接流式写盘（不走 axios blob，避免大镜像撑爆内存）。 */
     downloadUrl = logId => {
-        return UrlUtils.contextPath('/admin/image-download/tar')
+        return apiUrl('/api/image-download/tar')
             + '?logId=' + encodeURIComponent(logId)
     }
 
@@ -116,7 +116,7 @@ export default class extends React.Component {
 
     clean = selectedRowKeys => {
         this.setState({cleaning: true})
-        HttpClient.post('admin/image-download/clean', {logIds: selectedRowKeys}).then(rs => {
+        HttpClient.post('image-download/clean', {logIds: selectedRowKeys}).then(rs => {
             message.success(rs.message || '清理完成')
             this.tableRef.current?.clearSelection()
             this.reload()
@@ -270,7 +270,7 @@ export default class extends React.Component {
                     onClose={() => this.setState({logVisible: false})}>
                 {/* 抽屉关闭也保持日志连接，任务结束时才能刷新出下载入口 */}
                 {logId
-                    ? <LogView key={logId} url={'/admin/ws/task-log/' + logId}
+                    ? <LogView key={logId} url={'/api/ws/task-log/' + logId}
                                websocket={true} onClose={this.onLogClose}/>
                     : null}
             </Drawer>

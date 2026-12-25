@@ -20,7 +20,7 @@
    - 统一做 `TaskLogRegistry` 运行登记、`TaskLog` 日志绑定与异常收尾，并维护 `t_task_lease` 租约；
    - 提交失败时补齐失败终态，不会留下永久 RUNNING 记录。
 2. `TaskLeaseService` 在 `t_task_lease` 表记录任务类型、租约心跳与终态，每 15 秒续期；启动时把遗留 RUNNING 租约标记为 EXPIRED，并配合 `WorkloadTaskStartupSweeper` 把构建/部署业务表中的处理中记录标记失败。
-3. 业务表（`BuildLog` / `DeployLog` / `ImageDownloadRecord`）记录业务结果；任务日志仍写入 `${logging.file.path}/task/{logId}.log`。日志查看经 `/admin/ws/task-log/{logId}` 或 `/admin/sys/log/raw/task/{logId}`，由 `TaskLease` 记录 + `TaskTypes.permissionOf(type)` 鉴权（WS 见 `TaskLogHandshakeInterceptor`，HTTP 见 `TaskLogPermissionProvider`）。
+3. 业务表（`BuildLog` / `DeployLog` / `ImageDownloadRecord`）记录业务结果；任务日志仍写入 `${logging.file.path}/task/{logId}.log`。日志查看经 `/api/ws/task-log/{logId}` 或 `/api/sys/log/raw/task/{logId}`，由 `TaskLease` 记录 + `TaskTypes.permissionOf(type)` 鉴权（WS 见 `TaskLogHandshakeInterceptor`，HTTP 见 `TaskLogPermissionProvider`）。
 
 ## 应用部署流程
 
@@ -31,8 +31,8 @@
 4. 健康检查通过且（迁移场景）数据库主机归属切换成功后，才清理旧容器备份并记录配置版本快照；
    任意失败步骤都会删除新容器，并把旧容器改回原名、恢复原运行状态。
 5. 主机迁移先在目标主机完成部署与启动，成功后才切换 `app.host` 并清理原主机旧容器。
-6. 每次成功部署保存一份 `AppConfigVersion` 快照，可通过 `admin/app/configVersions` 查看、
-   `admin/app/rollbackConfig` 回滚到历史版本并重新部署。
+6. 每次成功部署保存一份 `AppConfigVersion` 快照，可通过 `api/app/configVersions` 查看、
+   `api/app/rollbackConfig` 回滚到历史版本并重新部署。
 
 ## 资源与存储治理
 

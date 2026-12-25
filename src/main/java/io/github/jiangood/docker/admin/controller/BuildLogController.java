@@ -26,7 +26,7 @@ import java.util.List;
 
 @RestController
 @Slf4j
-@RequestMapping(value = "admin/buildLog")
+@RequestMapping(value = "api/buildLog")
 public class BuildLogController {
 
     @Resource

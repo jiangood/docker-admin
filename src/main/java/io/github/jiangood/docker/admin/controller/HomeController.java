@@ -23,7 +23,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 @RestController
-@RequestMapping("admin/home")
+@RequestMapping("api/home")
 public class HomeController {
 
     @Resource

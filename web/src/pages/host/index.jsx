@@ -106,7 +106,7 @@ export default class extends React.Component {
 
     /** 主机表单的「代理」下拉：来自「设置 - 代理管理」 */
     loadProxyOptions = () => {
-        HttpClient.get('admin/proxy/options', null, {toastError: false})
+        HttpClient.get('proxy/options', null, {toastError: false})
             .then(rs => this.setState({proxyOptions: rs.data || []}))
             .catch(() => {
             })
@@ -237,7 +237,7 @@ export default class extends React.Component {
 
 
     onFinish = values => {
-        HttpClient.post('admin/host/save', buildPayload(values)).then(rs => {
+        HttpClient.post('host/save', buildPayload(values)).then(rs => {
             message.success(rs.message || '保存成功')
             this.setState({formOpen: false})
             this.tableRef.current.reload()
@@ -248,7 +248,7 @@ export default class extends React.Component {
     handleTest = () => {
         this.formRef.current.validateFields().then(values => {
             this.setState({testing: true})
-            HttpClient.post('admin/host/test', buildPayload(values))
+            HttpClient.post('host/test', buildPayload(values))
                 .then(rs => message.success(rs.message || '连接成功'))
                 .catch(() => {
                 })
@@ -261,7 +261,7 @@ export default class extends React.Component {
     // 列表内测试：直接提交该行配置，SSH 密码由后端按 id 补全
     handleTestRow = record => {
         this.setState({testingId: record.id})
-        HttpClient.post('admin/host/test', record)
+        HttpClient.post('host/test', record)
             .then(rs => message.success(rs.message || '连接成功'))
             .catch(() => {
             })
@@ -270,7 +270,7 @@ export default class extends React.Component {
 
 
     handleDelete = record => {
-        HttpClient.postForm('admin/host/delete', {id: record.id}).then(rs => {
+        HttpClient.postForm('host/delete', {id: record.id}).then(rs => {
             message.success(rs.message || '删除成功')
             this.tableRef.current.reload()
         })
@@ -309,7 +309,7 @@ export default class extends React.Component {
                         {label: '新增', perm: 'host:save', type: 'primary', icon: <PlusOutlined/>, onClick: this.handleAdd},
                     ]}/>
                 }}
-                request={(params) => HttpClient.get('admin/host/page', params)}
+                request={(params) => HttpClient.get('host/page', params)}
                 columns={this.columns}
             />
 

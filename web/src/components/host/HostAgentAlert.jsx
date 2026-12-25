@@ -54,7 +54,7 @@ export default class extends React.Component {
             return
         }
         this.setState({loading: true, error: null})
-        HttpClient.get('admin/host/agent/status', {id: hostId, tag: defaultTag, root: defaultRoot}, {toastError: false})
+        HttpClient.get('host/agent/status', {id: hostId, tag: defaultTag, root: defaultRoot}, {toastError: false})
             .then(rs => {
                 const status = rs.data || {}
                 this.setState({status, loading: false})
@@ -93,7 +93,7 @@ export default class extends React.Component {
             return
         }
         this.setState({submitting: true})
-        HttpClient.post('admin/host/agent/deploy', null,
+        HttpClient.post('host/agent/deploy', null,
             {id: hostId, tag: tagValue, root: defaultRoot})
             .then(rs => {
                 // 部署是异步任务：接口返回 logId，弹窗原地切换为实时日志
@@ -130,7 +130,7 @@ export default class extends React.Component {
             return
         }
         this.setState({rootSubmitting: true})
-        HttpClient.post('admin/host/agent/root', null, {id: hostId, root: value}, {toastError: false})
+        HttpClient.post('host/agent/root', null, {id: hostId, root: value}, {toastError: false})
             .then(rs => {
                 // 切换是异步任务（重建容器）：弹窗原地切换为实时日志
                 message.success((rs && rs.message) || '切换已开始')
@@ -154,7 +154,7 @@ export default class extends React.Component {
     checkUpdate = () => {
         const {hostId} = this.props
         message.loading({content: '正在检查更新…', key: 'agent-update-check', duration: 0})
-        HttpClient.get('admin/host/agent/check-update', {id: hostId}, {toastError: false})
+        HttpClient.get('host/agent/check-update', {id: hostId}, {toastError: false})
             .then(rs => {
                 const check = rs.data || {}
                 if (check.upToDate) {
@@ -179,7 +179,7 @@ export default class extends React.Component {
         const {status} = this.state
         const tag = defaultTag || (status && status.tag)
         this.setState({updating: true})
-        HttpClient.post('admin/host/agent/deploy', null,
+        HttpClient.post('host/agent/deploy', null,
             {id: hostId, tag, root: defaultRoot, recreate: true})
             .then(rs => {
                 // 更新是异步任务：接口返回 logId，弹窗原地切换为实时日志
@@ -264,7 +264,7 @@ export default class extends React.Component {
             okText: '重启',
             onOk: () => {
                 const {hostId} = this.props
-                return HttpClient.post('admin/host/agent/restart', null, {id: hostId})
+                return HttpClient.post('host/agent/restart', null, {id: hostId})
                     .then(rs => {
                         message.success((rs && rs.message) || '辅助容器已重启')
                         this.load()

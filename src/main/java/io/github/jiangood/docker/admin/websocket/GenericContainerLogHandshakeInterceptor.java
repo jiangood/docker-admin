@@ -15,7 +15,7 @@ import org.springframework.web.socket.server.HandshakeInterceptor;
 import java.util.Map;
 
 /**
- * 通用容器日志 WebSocket 握手鉴权：{@code /admin/ws/container-log/{hostId}/{containerId}}。
+ * 通用容器日志 WebSocket 握手鉴权：{@code /api/ws/container-log/{hostId}/{containerId}}。
  * <p>
  * 与 {@link ContainerLogHandshakeInterceptor}（应用维度）相对，这里按主机 + 容器定位，
  * 供主机详情页的容器组件使用。只读能力复用 host:list / app:view。

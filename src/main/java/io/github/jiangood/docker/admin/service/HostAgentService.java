@@ -306,7 +306,7 @@ public class HostAgentService {
     /**
      * 以长任务方式部署辅助容器（部署 / 更新 / 切换挂载目录共用）：
      * 同步完成参数校验并登记任务记录后立即返回 logId，实际拉镜像与重建容器在
-     * {@code @Async} 线程里执行，前端通过 {@code /admin/ws/task-log/{logId}} 实时查看。
+     * {@code @Async} 线程里执行，前端通过 {@code /api/ws/task-log/{logId}} 实时查看。
      * <p>
      * 首次部署要拉取约 260 MB 的 agent 镜像，同步阻塞会让 HTTP 请求挂几分钟，因此走任务。
      *

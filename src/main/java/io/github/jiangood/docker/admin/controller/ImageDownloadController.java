@@ -26,11 +26,11 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>
  * 每条任务落库，归档按 logId 独立保存；新任务不会清理其他用户的文件。
  * 下载从平台读盘流式转发，文件保留到用户在表格中勾选批量清理。
- * 过程通过 {@code /admin/ws/task-log/{logId}} 实时输出日志。
+ * 过程通过 {@code /api/ws/task-log/{logId}} 实时输出日志。
  */
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("admin/image-download")
+@RequestMapping("api/image-download")
 public class ImageDownloadController {
 
     private final ImageDownloadService service;

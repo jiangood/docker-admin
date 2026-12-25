@@ -6,7 +6,7 @@ Multi-host container management platform with CI/CD. UI is Chinese.
 
 - **Backend:** Spring Boot 4.1.0 + Java 21, Maven → `target/app.jar`（`<finalName>app</finalName>`）
 - **Frontend:** Vite 8 + React 19 + Ant Design 6 + TypeScript 7
-- **Base framework:** `io.github.jiangood:open-admin` 3.1.13（后端 Maven）/ `@jiangood/open-admin` 3.1.13（前端 npm），提供 CRUD、鉴权、菜单
+- **Base framework:** `io.github.jiangood:open-admin` 3.5.3（后端 Maven）/ `@jiangood/open-admin` 3.5.3（前端 npm），提供 CRUD、鉴权、菜单
 - **Docker SDK:** docker-java 3.7.1（TCP 传输 httpclient5）
 - **SSH 远程 docker:** `com.github.mwiede.dockerjava:docker-java-transport-jsch` 1.4
 - **数据库:** 默认内置 H2（文件模式，持久化到 `./data`），也支持外部 MySQL
@@ -49,13 +49,12 @@ git tag vx.y.z && git push && git push origin vx.y.z
 
 - **端口：** 后端 `8601`（`application.yml`；`Dockerfile` 内置 `ENV SERVER_PORT=8601`，本地开发与容器同一端口），
   前端 dev `8600`（`web/.env`）。`docker run` 无需再传 `-e SERVER_PORT`。
-- **Context path:** 默认 `/dev-background`（`application.yml`，与框架示例一致，仅本地开发用）；
-  容器部署由 `Dockerfile` 内置的 `ENV SERVER_SERVLET_CONTEXT_PATH=/` 覆盖为根路径。
-  环境变量优先级高于 `application.yml`，因此 `docker run` 与 `docker compose` 行为一致，
-  且可用 `-e SERVER_SERVLET_CONTEXT_PATH=/dev-background` 覆盖回带前缀的路径。
-  **已无 `prod` profile，也没有 `application-<profile>.yml` 覆盖文件。**
-  - 本地开发必须用 `VITE_SERVER_SERVLET_CONTEXT_PATH=/dev-background`（见 `web/.env.development`），
-    否则 Vite 代理键为 `/` 会把前端静态资源请求也转发到后端。
+- **API 路径：** 前后端统一使用写死的 `/api` 前缀（open-admin 3.5.x 起），后端不配置 `server.servlet.context-path`，
+  本地开发与容器部署都在根路径 `/`（无 `prod` profile，也没有 `application-<profile>.yml` 覆盖文件）。
+  - 业务 Controller 用 `@RequestMapping("api/...")`，WebSocket 端点在 `/api/ws/...`；
+  - 前端 `HttpClient` 自动补 `/api` 前缀，直连下载 / WebSocket 地址也统一写 `/api/...`（`UrlUtils.contextPath('/api/...')` 兼容）；
+  - Vite 开发代理只代理 `/api`（含 WebSocket），见 `web/vite.config.js`；框架的 `SecurityConfig` 只保护 `/api/**`，
+    `/api/public/**` 免登录（如 `WebhookController`），不要再新增 `/admin` 前缀的接口。
 - **Profiles:** 只用默认 `default`。
   compose 编排见仓库根目录 `docker-compose.yml`。
 - **依赖版本集中管理在 `pom.xml` 的 `<properties>` + `<dependencyManagement>`**，不要在 `<dependencies>` 里硬编码版本。
@@ -79,10 +78,10 @@ git tag vx.y.z && git push && git push origin vx.y.z
   以及 `TaskLogRegistry` 运行/可中断资源登记。框架 open-admin 已移除通用后台任务模块，
   这里只保留日志写入与查看：日志仍由 open-admin `TaskLog` 写入
   `${logging.file.path}/task/{logId}.log`。
-  **唯一的日志 WS 端点**是 `/admin/ws/task-log/{logId}`（`SyncLogWebSocketHandler`），
+  **唯一的日志 WS 端点**是 `/api/ws/task-log/{logId}`（`SyncLogWebSocketHandler`），
   配 `TaskLogHandshakeInterceptor`：logId 格式白名单 + 必须存在对应 `TaskLease` +
   按 `TaskTypes.permissionOf(lease.type)` 鉴权；HTTP 完整日志
-  `/admin/sys/log/raw/task/{logId}` 由 `TaskLogPermissionProvider`（`LogKeyPermissionProvider`）做同样的鉴权。
+  `/api/sys/log/raw/task/{logId}` 由 `TaskLogPermissionProvider`（`LogKeyPermissionProvider`）做同样的鉴权。
   各类型的 logId 与权限映射（见 `TaskTypes`）：
   <ul>
     <li>`build`：logId = 构建记录 id，权限 `project:view`（ProjectService）</li>
@@ -100,7 +99,7 @@ git tag vx.y.z && git push && git push origin vx.y.z
   拉取/构建流），任务线程在下一个检查点失败退出。前端各任务页内联展示日志
   （`LogView` / 框架 `TaskLogViewer`），不再提供独立任务中心页面；`HostAgentAlert` 使用
   `web/src/components/TaskLogDrawer.jsx` 展示部署日志。Agent 部署/更新/切换挂载目录
-  已异步化：`admin/host/agent/deploy` 与 `admin/host/agent/root` 同步校验参数后立即返回 logId，
+  已异步化：`api/host/agent/deploy` 与 `api/host/agent/root` 同步校验参数后立即返回 logId，
   弹窗原地切换为实时日志，任务结束（WS 关闭）自动刷新状态与配置；
   首次拉 260 MB agent 镜像不再阻塞 HTTP 请求。**新增长任务必须接这套机制**：走 `TaskRunner`、
   日志用 `TaskLog`、实时输出连 task-log 端点，不要再新开 WS 端点 / 拦截器。
@@ -127,7 +126,7 @@ git tag vx.y.z && git push && git push origin vx.y.z
   **部署时不再选择宿主机目录**：容器只挂 Agent 配置里的目录（`HostAgentConfig.fileRoot`，首次默认 `/home`）与
   `/var/run/docker.sock`；同一目录既挂到容器内 `/host` 供文件管理，也挂到原始绝对路径供 CLI 使用，
   因此 `docker compose` 的相对 bind 路径与宿主机一致。目录在 Agent 面板右上角「切换挂载目录」按需切换，
-  切换会用新目录**重建容器**（`admin/host/agent/root`，需 `host:save`；终端会断开并自动重连）；
+  切换会用新目录**重建容器**（`api/host/agent/root`，需 `host:save`；终端会断开并自动重连）；
   目录只在容器成功起来后才落库，失败时保留旧值，方便重新部署恢复。
   **`Host` 实体不再有 `fileRoot` / `agentImageTag` 字段**：配置以 Agent 表为准，
   无配置时按 `/home` + `latest` 兜底。
@@ -136,12 +135,12 @@ git tag vx.y.z && git push && git push origin vx.y.z
   Docker Desktop（WSL 2 后端）的 `/run/desktop/mnt/host/d/...`、Docker VMM 后端的 `/host_mnt/d/...`，
   或 WSL2 原生 docker 的 `/mnt/d/...`；Docker VMM 必须在 Settings → Resources → File sharing 显式共享目录
   （不支持 bind mount 自动共享），不支持 Windows 容器主机。
-  辅助容器由 `host:save` 显式部署（`admin/host/agent/deploy`；界面不提供删除容器的按钮：
+  辅助容器由 `host:save` 显式部署（`api/host/agent/deploy`；界面不提供删除容器的按钮：
   工具页的「删除」只删配置记录，需要删除容器时走主机详情「容器」Tab，因为辅助容器就是普通容器），CLI WebSocket 用 `host:cli`；
   **界面提供「上传文件」按钮**（右上角图标，需 `host:file` 权限且辅助容器运行中）：`AgentUpload`
-  弹窗里经 `admin/host/file/list` 逐级浏览挂载目录、选择目标路径后经 `upload` 上传，
+  弹窗里经 `api/host/file/list` 逐级浏览挂载目录、选择目标路径后经 `upload` 上传，
   路径相对于当前挂载目录、空串表示挂载目录本身；同名文件 / 目录已存在时后端拒绝（不允许覆盖）。
-  下载等其余文件操作统一在终端里做（`admin/host/file` 的 `download` 接口仍保留，权限码 `host:file`）；
+  下载等其余文件操作统一在终端里做（`api/host/file` 的 `download` 接口仍保留，权限码 `host:file`）；
   容器常驻，删除容器不会删除宿主机文件。重建 `latest` 会先尝试拉取，拉取失败但本地已有镜像时继续使用本地镜像。
   Agent 面板用一块 `Card` 承载：标题只有「主机名 · Agent」，
   右上角 `extra` 依次是状态徽标（运行中 / 已停止 / 未部署，读取中显示转圈）、
@@ -158,7 +157,7 @@ git tag vx.y.z && git push && git push origin vx.y.z
   `HostAgentConfig.AgentCommand` 嵌套类承载，不单独建表），**最多 10 条**。点击命令把命令原样
   敲进终端（`ContainerTerminal#input` 发 `{"type":"input"}` 帧，**不带回车**，人工确认后才执行，
   换行命令前后端都拒绝）；菜单底部「管理命令」打开弹窗做增删改，整体覆盖保存。
-  接口 `admin/host-agent-config/commands`（读）与 `commands/save`（整体覆盖保存，
+  接口 `api/host-agent-config/commands`（读）与 `commands/save`（整体覆盖保存，
   校验 ≤10 条、命令 ≤500 字符），权限复用 `host:cli`，不新增权限码。
   **agent 镜像自我记录版本号**：CI 发版时经 build-args 把 tag 写进镜像三处
   （OCI label `org.opencontainers.image.version`、ENV `AGENT_VERSION`、
@@ -183,7 +182,7 @@ git tag vx.y.z && git push && git push origin vx.y.z
   WebSocket 只是订阅者，断开（切走页面 / 刷新 / 断网 / 代理空闲超时）不会杀命令，
   输出继续写进 256 KB 的 `ByteRingBuffer`，重连时先回放再实时转发；
   会话按 `userId + hostId + tabToken` 隔离，tabToken 存在 `sessionStorage`（`HostCli` 生成，
-  URL 为 `/admin/ws/host-cli/{hostId}?session=...`），因此刷新或返回页面能接回同一个 shell。
+  URL 为 `/api/ws/host-cli/{hostId}?session=...`），因此刷新或返回页面能接回同一个 shell。
   **回收判定看「是否还在干活」**：断开后以「最后一次输出 / 输入」为基准，
   静默超过 `docker.cli.session-idle-minutes`（默认 30 分钟）才回收，
   因此 `docker pull` 十几 G 镜像这类持续刷进度的长任务不会因为浏览器关掉而被杀；
@@ -194,7 +193,7 @@ git tag vx.y.z && git push && git push origin vx.y.z
   `HostCliSessionRegistry` 自带 60 秒一轮的回收线程（不走 Quartz），停机时 `@PreDestroy` 全部关闭；
   用户敲 `exit` 立即回收。每用户最多 3 个会话，超出时淘汰最久未用的已断开会话。
   **「关闭会话」是会话保持的主动出口**：Agent 面板按钮（Popconfirm 确认，会中断运行中的命令）
-  走 `admin/host/cli/close`（`HostCliSessionRegistry#closeFor`，权限 `host:cli`），
+  走 `api/host/cli/close`（`HostCliSessionRegistry#closeFor`，权限 `host:cli`），
   按 `userId + hostId + tabToken` 定位会话立即结束 shell——走 HTTP 而不是 WS 帧，
   是因为浏览器临时断开（会话还在服务端但 WS 未挂接）时帧发不出去；已挂接的 WS 按
   `4002` 关闭码断开，前端 `ContainerTerminal` 收到 4002 或用户已主动关闭时停止自动重连
@@ -210,35 +209,35 @@ git tag vx.y.z && git push && git push origin vx.y.z
   「转为应用」按钮（权限 `app:save`，重建容器额外要求 `app:deploy`）；主机详情的容器列表只保留
   名称列跳转，不再有操作列。
   弹窗组件是 `web/src/components/ConvertToAppModal.jsx`：后端按容器 inspect 生成应用草稿
-  （`admin/container/appDraft`：名称 / 镜像 / 端口 / 目录挂载 / 环境变量 / 标签 / 启动命令 /
+  （`api/container/appDraft`：名称 / 镜像 / 端口 / 目录挂载 / 环境变量 / 标签 / 启动命令 /
   设备请求，命名卷、自定义 entrypoint、Compose 标签等无法完整还原的项以 warnings 提示），
-  用户修改后提交 `admin/container/convertToApp`。
+  用户修改后提交 `api/container/convertToApp`。
   默认**只登记应用、不重启当前容器**：新应用通过 `App.adoptedContainerId` 关联旧容器，
   `AppService#getContainer` 按「接管 id → 平台标签 → 容器名」查找，因此状态 / 启停 / 日志 /
   删除立即可用；下一次成功部署会写入 `app.name` 标签并清空 `adoptedContainerId`。
   勾选「重建容器」时按应用配置重新部署（`DeployTrigger.ADOPT`），由部署流程停掉旧容器后创建新容器。
 - **容器详情页：** 容器不再用弹窗 / 内嵌页签展示，统一走独立页面 `/container/view`
   （`web/src/pages/container/view.jsx`，pageMeta「容器详情」）。参数为 `hostId` + `containerId`（主机维度）
-  或 `appId`（应用维度，走 `admin/app/containerDetail` 与 `/admin/ws/log/{appId}`），
+  或 `appId`（应用维度，走 `api/app/containerDetail` 与 `/api/ws/log/{appId}`），
   页签默认停在日志。页面上方是基本信息与启动 / 停止 / 重启 / 删除，
   下方是横向页签（日志 / 监控 / 文件 / 终端 / 详情）；主机详情的容器列表、监控表跳到这里（应用详情「容器日志」只保留日志，不再提供跳转入口）。
   页签内容区统一用框架的 `FillSpace`（`@jiangood/open-admin`）占满剩余区域：
   日志 / 终端用渲染函数拿 `height`，监控 / 文件 / 详情用普通子节点（内容短时撑满、长时由页面统一滚动）；
   「监控」页签只采当前容器，等价于 `docker stats <容器>`：前端 `web/src/components/container/ContainerStats.jsx`
-  每 5 秒调 `admin/container/stats`（`HostUsageService#containerUsage`，与主机监控同一套 stats 换算口径，
+  每 5 秒调 `api/container/stats`（`HostUsageService#containerUsage`，与主机监控同一套 stats 换算口径，
   单次请求现采 `stream=0`、不缓存不落库），页面不可见时暂停轮询；容器未运行时直接提示无用量，
   采集失败只在页签里就地展示原因。`ContainerUsageVo` 复用主机监控的 DTO。
   **监控页签不要再套固定高度 + `overflowY: auto` 的内滚动容器**：指标卡片是 `Row gutter` 的负边距
   （左右各 -12px），配两轴滚动容器会多出一条「只能滚动 12px 空白」的横向滚动条；
   高度交给外层 `FillSpace`，内容长时跟随页面滚动。
-  文件页签的上传不允许覆盖：前端先按当前目录列表预检同名条目，后端 `admin/container/upload`
+  文件页签的上传不允许覆盖：前端先按当前目录列表预检同名条目，后端 `api/container/upload`
   再用 `ContainerService#fileKind`（容器内 sh test 优先、distroless 回退 Docker archive 接口）兜底，
   已存在同名文件 / 目录一律拒绝。
   容器日志页签上方的「停止 / 继续滚动」控制是否跟随新日志，「下载日志」下载最近 N 天（系统参数，默认 7 天）
-  的 .log 文件（应用维度走 `admin/app/containerLogDownload`，主机维度走 `admin/container/logDownload`）；
+  的 .log 文件（应用维度走 `api/app/containerLogDownload`，主机维度走 `api/container/logDownload`）；
   请求范围早于下载窗口会被拒绝，未选时间范围时按最近 N 天。
-  时间范围选择器按 `since`/`until`（秒级时间戳）查询历史日志，走 `admin/app/containerLogs` /
-  `admin/container/logs`，返回末尾最多「最大行数」（默认 10000 行）并带 Docker 时间戳（前端转本地时区展示）；
+  时间范围选择器按 `since`/`until`（秒级时间戳）查询历史日志，走 `api/app/containerLogs` /
+  `api/container/logs`，返回末尾最多「最大行数」（默认 10000 行）并带 Docker 时间戳（前端转本地时区展示）；
   筛选后切为静态展示、不再自动滚动，下载按钮也带上同一时间段；「返回实时日志」恢复 WebSocket tail。
   最大行数与下载天数在「系统管理 - 系统参数 - 容器日志」维护，对应 `sys_config` 的
   `docker.logs.range-tail`（默认 10000）与 `docker.logs.download-days`（默认 7）。
@@ -258,7 +257,7 @@ git tag vx.y.z && git push && git push origin vx.y.z
   完成后页面表格与日志抽屉都会出现「下载 tar」，下载直接读平台文件流式转发。
   **记录与归档持久化**：每条任务在 `t_image_download_record` 落一条记录（`logId` 唯一），
   状态为 `RUNNING` / `SUCCESS` / `FAILED` / `CLEANING` / `CLEANED`；新任务不会清理其他用户的文件，下载完成后也不自动删除。
-  页面使用 ProTable 展示历史记录（`rowKey='logId'`），用户勾选后调用 `admin/image-download/clean` 批量清理；
+  页面使用 ProTable 展示历史记录（`rowKey='logId'`），用户勾选后调用 `api/image-download/clean` 批量清理；
   运行中、正在下载、已清理或删除失败的记录会跳过，记录保留并标记为 `CLEANED`（含清理人和时间）。
   每条记录独立按短事务经历 `CLEANING → 删文件 → CLEANED`，锁顺序固定；文件删除与本机下载占位互斥，
   删除统一不跟随符号链接，避免多人并发或脏路径误删目录外文件。
@@ -276,7 +275,7 @@ git tag vx.y.z && git push && git push origin vx.y.z
   前端删除后无论成败都刷新容器列表，容器确实不在了才关弹窗。
   典型卡死原因：容器内进程卡在不可中断（D）状态（如 bind 挂载的 NFS 失联），SIGKILL 也要等内核返回，
   此时 stop 与 rm 会一起超时，需在宿主机上看 `ps` 的 D 状态、`dmesg` 的 hung task 与 `mount`。
-- **清理构建临时容器：** 主机详情「容器」Tab 的按钮走 `admin/container/pruneBuildLeftovers`
+- **清理构建临时容器：** 主机详情「容器」Tab 的按钮走 `api/container/pruneBuildLeftovers`
   （权限 `container:operate`，`ContainerService#pruneBuildLeftovers`），删除经典构建器
   （`POST /build`）在构建失败 / 取消后残留的中间容器。
   这些容器没有专用标签、名字随机，只能按特征识别：已停止（created / exited）、
@@ -296,16 +295,16 @@ git tag vx.y.z && git push && git push origin vx.y.z
   
   读取集中在 `DockerSettings`（宽限期用 `#graceSeconds()`，配置缺失 / 越界回落默认值；
   平台调用预算用 `#budget()` = 宽限期 + 30 秒；默认资源用 `#defaultRegistryId()` / `#defaultBuildHostId()`）。
-  **「设置 - 全局设置」页面与 `admin/system-config/*` 接口已删除**，权限码从
+  **「设置 - 全局设置」页面与 `api/system-config/*` 接口已删除**，权限码从
   `system-config:view/save` 换成框架的 `sys-config:read/update`——只授过旧权限码的角色需要补授。
   `SysConfigService` 有 30 秒覆盖值缓存，改完默认资源后部署 / 构建最多 30 秒才生效。
   **docker-java 的 `stopContainerCmd` 默认写死 `t=10`**（不是不传参），所以部署（`AppService#deploy`）、
   应用停止 / 删除、主机维度的停止与重启都必须显式 `.withTimeout(graceSeconds)`；
   宿主机上手工 `docker stop` 仍按容器自身配置（docker-java 3.7.1 不支持写 `HostConfig.StopTimeout`），
   Agent 辅助容器的停止保持默认 10 秒（它不需要优雅退出）。
-- **首页资源概览只读静态容量：** `admin/home/hostSummary`（`docker info`，30 秒缓存）下发主机数、
+- **首页资源概览只读静态容量：** `api/home/hostSummary`（`docker info`，30 秒缓存）下发主机数、
   CPU 核数、内存容量、容器与镜像数，首屏即出；首页不再做任何 `docker stats` 采集，也没有内存 Top5。
-  **主机详情「监控」Tab 是唯一的实时用量入口：** 页面每 5 秒调 `admin/host/usage`，后端每次都现采一轮
+  **主机详情「监控」Tab 是唯一的实时用量入口：** 页面每 5 秒调 `api/host/usage`，后端每次都现采一轮
   docker stats（`HostUsageService#usage(id)`），只在该 Tab 激活且页面可见时轮询，上一次请求未返回时跳过。
   探测开销与直接在宿主机跑 `docker stats` 类似：
   逐运行中容器 `statsCmd(...).withNoStream(true)`——docker-java 只把它映射成 `?stream=0`，dockerd 内部要采两次样本（约 1 秒）
@@ -316,9 +315,9 @@ git tag vx.y.z && git push && git push origin vx.y.z
   `io_service_bytes_recursive` 读写之和（无条目按 0 计，与 docker stats 一致）；主机级只汇总运行中容器，是「容器合计」。
   **升级 docker-java 时需要回归这条链路。**
 - **用量采集 / 历史已整体删除：** 原「主机用量采集」定时任务（`HostUsageCollectJob`）、
-  `t_docker_stats` 最新快照与 `t_docker_stats_his` 历史、`admin/docker-stats/*` 接口、「工具 - 资源统计」页面，
+  `t_docker_stats` 最新快照与 `t_docker_stats_his` 历史、`api/docker-stats/*` 接口、「工具 - 资源统计」页面，
   以及首页内存 Top5、应用详情 / 容器详情的「资源占用」展示全部移除。
-- **应用定时更新已整体删除：** 原应用详情「部署」页的「定时更新」开关、`admin/app/scheduledUpdate` 接口、
+- **应用定时更新已整体删除：** 原应用详情「部署」页的「定时更新」开关、`api/app/scheduledUpdate` 接口、
   `AppScheduledUpdateJob` 定时任务与 `App` 上的 `scheduledUpdate*` 字段全部移除；
   升级后 `sys_job` 里可能留着 `job_class=io.github.jiangood.docker.admin.job.AppScheduledUpdateJob`
   的遗留记录，表现为每次启动都报「定时任务记录的执行类不存在」/ `ClassNotFoundException`。
@@ -365,24 +364,18 @@ git tag vx.y.z && git push && git push origin vx.y.z
   `403 Unexpected response code`（会话失效是 401，别混淆）。放行所有来源后，跨站防护由①会话 Cookie 显式
   `SameSite=Lax`（`application.yml` 的 `server.servlet.session.cookie.same-site`，**别改成 none**）与
   ②每个端点的鉴权拦截器（登录+权限+数据权限）承担，所以**新增 WS 端点不要漏掉鉴权拦截器**。
-- **会话（登录态）超时与重启免登录：** 空闲超时由 `sys.session-idle-time`（分钟）决定，框架
+- **会话（登录态）：** 空闲超时由 `sys.session-idle-time`（分钟）决定，框架
   `application-lib.yml` 里是 `server.servlet.session.timeout: "${sys.session-idle-time:180}m"`，
   **默认 180 分钟（3 小时），本项目不覆盖**。
   **不要直接改 `server.servlet.session.timeout`**——`spring.config.import` 引入的框架文件优先级高于业务 yml，
   同名键会被覆盖；要调只能在 `sys.session-idle-time` 上改，或用环境变量 `SYS_SESSION_IDLE_TIME`
   （env 优先级高于所有配置文件，无需改 `application.yml`）。
   实测：设 1 → Tomcat `sessionTimeout=1`，1 分钟后接口返回 401「身份验证失败，请重新登录」。
-  框架默认 `server.servlet.session.persistent: true` + `store-dir: /data/session`，优雅停机时把会话写进
-  `/data/session/SESSIONS.ser`，重启后免登录（实测有效）；`kill -9` / OOM / SIGKILL 不保留。
-  **容器部署必须保留 compose 里的 `stop_grace_period: 60s`**：会话在停机最后一步才落盘，
-  docker 默认只等 10 秒，被 SIGKILL 就一个字节都写不出去，表现为每次部署后都要重新登录
-  （`docker inspect <容器> --format '{{.State.ExitCode}}'`：137 = 被 SIGKILL，143 = 正常退出）。
-  另注意 `sys.maximum-sessions: 2`：3.2.0 起超过上限会**拒绝新登录**（提示
-  `sys.concurrent-login-blocked-message`，旧会话继续有效），与空闲过期的「登录已过期」文案不同，
-  排查掉线先看提示语；要恢复「新登录顶掉最早会话」旧行为需设 `sys.max-sessions-prevents-login: false`。
+  open-admin 3.5.x 已**移除会话落盘恢复与最大并发会话限制**：会话仅保存在内存，应用重启后需重新登录；
+  同一账号支持多处同时登录，可在「在线用户」或个人中心「登录设备」下线其他会话。
   **同主机多套 open-admin 应用必须区分会话 cookie 名**：浏览器只看 `name + domain + path`，**不看端口**，
-  与 workbench(:8906)、cvs(:8900) 共用默认的 `JSESSIONID` 时会互相覆盖、互相顶下线（2026-11 生产实际踩过，
-  表现为随机掉线 + 会话累计占满上限）。本项目用 `server.servlet.session.cookie.name: DOCKER_ADMIN_SESSION`，
+  与 workbench(:8906)、cvs(:8900) 共用默认的 `JSESSIONID` 时会互相覆盖、互相顶下线（2026-11 生产实际踩过），
+  表现为随机掉线。本项目用 `server.servlet.session.cookie.name: DOCKER_ADMIN_SESSION`，
   新增同域应用时记得取一个不同的名字；更彻底的做法是给每套应用独立域名。
 - **构建并发（新的覆盖旧的）：** 同一项目用固定代码目录，不能并行构建。新的触发（手动、重试或 Webhook）
   会先取消正在跑的旧构建（`ProjectService.cancelProcessingBuilds` → `stopBuild`），新任务在 `@Async` 线程里
@@ -411,7 +404,7 @@ git tag vx.y.z && git push && git push origin vx.y.z
   `DatabaseBackupService` 每次现备现发，收件人取系统参数「邮件发送 - 默认收件邮箱」
   （`email.default-to`，必须配置，否则任务失败并提示）。
   **任务参数「发送邮件代理」**由 `DatabaseBackupJobParamProvider` 提供（`proxyId`，
-  下拉复用 `admin/proxy/options`）；不选代理时走框架 `MailService`（沿用全局 `email.proxy`），
+  下拉复用 `api/proxy/options`）；不选代理时走框架 `MailService`（沿用全局 `email.proxy`），
   选了代理时用框架的邮件账号配置 + `MailProxyProperties.apply` 单独发信，
   **不要改全局 `email.proxy`**（会影响其他并发邮件）。
   **只备份关键表，不备份整库**：默认清单见 `DatabaseBackupService.DEFAULT_TABLES`

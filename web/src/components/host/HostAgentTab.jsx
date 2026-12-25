@@ -42,7 +42,7 @@ export default class extends React.Component {
         if (!hostId) {
             return
         }
-        HttpClient.get('admin/host-agent-config/commands', {hostId}, {toastError: false})
+        HttpClient.get('host-agent-config/commands', {hostId}, {toastError: false})
             .then(rs => this.setState({commands: rs.data || []}))
             .catch(() => {
             })
@@ -73,7 +73,7 @@ export default class extends React.Component {
      */
     saveCommands = list => {
         const {hostId} = this.props
-        return HttpClient.post('admin/host-agent-config/commands/save', list, {hostId})
+        return HttpClient.post('host-agent-config/commands/save', list, {hostId})
             .then(rs => {
                 const saved = rs.data || list
                 this.setState({commands: saved})

@@ -40,7 +40,7 @@ export default class extends React.Component {
     load = path => {
         const {hostId} = this.props
         this.setState({loading: true, error: null, path})
-        HttpClient.get('admin/host/file/list', {hostId, path}, {toastError: false})
+        HttpClient.get('host/file/list', {hostId, path}, {toastError: false})
             .then(rs => this.setState({entries: rs.data || [], loading: false}))
             .catch(e => this.setState({entries: [], loading: false, error: e.message || '读取目录失败'}))
     }
@@ -77,7 +77,7 @@ export default class extends React.Component {
             form.append('file', file)
             this.uploadingCount += 1
             this.setState({uploading: true})
-            HttpClient.post('admin/host/file/upload', form, {hostId, path})
+            HttpClient.post('host/file/upload', form, {hostId, path})
                 .then(() => message.success(`已上传 ${file.name}`))
                 .catch(() => {
                 })

@@ -31,7 +31,7 @@ export default class ImageManualModal extends React.Component {
     submit = () => {
         this.formRef.current.validateFields().then(values => {
             this.setState({loading: true})
-            HttpClient.post('admin/image/manual/save', {
+            HttpClient.post('image/manual/save', {
                 imageUrl: (values.imageUrl || '').trim(),
                 tags: values.tags || [],
                 remark: (values.remark || '').trim(),

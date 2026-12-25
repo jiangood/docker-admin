@@ -36,7 +36,7 @@ export default function ConvertToAppModal({open, hostId, containerId, onCancel, 
         setDraft(null)
         setRecreate(false)
         form.resetFields()
-        HttpClient.get('admin/container/appDraft', {hostId, containerId}, {toastError: false})
+        HttpClient.get('container/appDraft', {hostId, containerId}, {toastError: false})
             .then(rs => {
                 const data = rs.data || {}
                 const app = data.app || {}
@@ -69,7 +69,7 @@ export default function ConvertToAppModal({open, hostId, containerId, onCancel, 
             return
         }
         const timer = setTimeout(() => {
-            HttpClient.get('admin/image/tags', {imageUrl}, {toastError: false})
+            HttpClient.get('image/tags', {imageUrl}, {toastError: false})
                 .then(rs => setTagOptions(rs.data || []))
                 .catch(() => setTagOptions([]))
         }, 300)
@@ -79,7 +79,7 @@ export default function ConvertToAppModal({open, hostId, containerId, onCancel, 
     const handleOk = () => {
         form.validateFields().then(values => {
             setSubmitting(true)
-            HttpClient.post('admin/container/convertToApp', {
+            HttpClient.post('container/convertToApp', {
                 hostId,
                 containerId,
                 recreate,

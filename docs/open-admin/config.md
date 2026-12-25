@@ -1,6 +1,6 @@
 # 配置参考
 
-> open-admin 配置项说明。部署期配置写在 `application.yml`；少量展示类配置可在「系统管理 → 系统参数」中运行时修改。
+> open-admin 配置项说明。部署期配置写在 `application.yml`（Java 后端位于 `src/main/resources/`，Python 后端统一放在项目根目录 `resources/` 下，读取同名 YAML 键并支持 `resources/application-{profile}.yml` 与环境变量覆盖）；少量展示类配置可在「系统管理 → 系统参数」中运行时修改。
 
 ## 启动配置（`application.yml`，需重启）
 
@@ -12,42 +12,51 @@
 | `sys.file.upload-path` | 本地上传路径，默认由 `sys.data-dir` 派生 | ${sys.data-dir}/upload |
 | `sys.file.clean-temp-minutes` | 临时文件自动清理时间（分钟） | 120 |
 | `sys.file.s3.*` | S3 对象存储配置 | — |
-| `sys.data-dir` | 数据根目录（**不带结尾斜杠**）：会话落盘、日志、上传文件均在其下派生；换挂载点只改这一项 | /data |
+| `sys.data-dir` | 数据根目录（**不带结尾斜杠**）：日志、上传文件、自动生成配置均在其下派生；换挂载点只改这一项 | /data |
 | `sys.session-idle-time` | Session 超时（分钟），通过 `server.servlet.session.timeout` 生效 | 180 |
 | `sys.remember-me-days` | 「记住我」令牌有效期（天），只影响新签发的令牌 | 7 |
 | `sys.login-lock-minutes` | 登录锁定时长（分钟） | 5 |
 | `sys.login-lock-max-attempts` | 登录异常最大次数，超过则锁定 | 10 |
-| `sys.maximum-sessions` | 最大并发会话数（同一账号同时在线数），超出时按 `sys.max-sessions-prevents-login` 处理 | 5 |
-| `sys.max-sessions-prevents-login` | 并发会话数超限时是否阻止新登录：`true` 阻止新登录（旧会话继续有效），`false` 踢出旧会话 | true |
-| `server.servlet.session.persistent` | 优雅停机时把登录会话落盘，重启后恢复（重启免登录） | true |
-| `server.servlet.session.store-dir` | 会话落盘目录，由 `sys.data-dir` 派生，需可写并位于持久卷 | ${sys.data-dir}/session |
 | `server.servlet.session.timeout` | 会话空闲超时，默认引用 `sys.session-idle-time` | 180m |
-| `server.servlet.session.cookie.same-site` | 会话 cookie 的 SameSite 策略；「记住我」cookie 固定为 Lax | lax |
+| `server.servlet.session.cookie.same-site` | 会话 cookie 与「记住我」cookie 的 SameSite 策略（`lax` / `strict` / `none`）；跨站客户端场景用 `none`（需同时 `secure: true` 且 HTTPS） | lax |
+| `server.servlet.session.cookie.secure` | 会话 cookie 是否仅通过 HTTPS 发送；`SameSite=None` 时必须为 `true`（线上经反向代理需正确传递 `X-Forwarded-Proto`） | false |
+| `sys.allowed-origins` | 允许跨源携带凭证访问 API 的前端来源列表（精确匹配，如 `https://tauri.localhost`）；留空表示不允许任何跨源请求，禁止配置 `*` | 空 |
 | `server.servlet.session.cookie.name` | 会话 cookie 名；同一域名/IP 下部署多套应用时必须各不相同 | JSESSIONID |
 | `server.compression.enabled` | 响应 gzip 压缩（静态资源与 JSON 等）；前置代理已压缩时可关闭 | true |
 | `logging.file.path` | 文件日志目录，由 `sys.data-dir` 派生 | ${sys.data-dir}/logs |
-| `sys.concurrent-login-message` | 被并发登录顶下线或管理员强制下线时的提示文案 | 您的账号已在别处登录，请重新登录 |
-| `sys.concurrent-login-blocked-message` | 并发会话超限、新登录被阻止时的提示文案 | 该账号已在别处登录，请先退出后再登录 |
+| `sys.concurrent-login-message` | 被管理员强制下线或本人下线其他登录设备时的提示文案 | 您的账号已在别处登录，请重新登录 |
 | `sys.job-enable` | 定时任务开关 | true |
 | `sys.job-auto-register` | 启动时扫描 `BaseJob` 子类 / `@JobDescription` 并补建缺失的定时任务记录（只补建，不覆盖已有配置） | true |
 | `sys.job-log-retain-days` | 定时任务执行记录保留天数；任务执行后惰性清理（同一天最多一次，异步执行），`<=0` 表示不清理 | 30 |
 | `sys.job-log-size-warn-mb` | 定时任务日志文件总占用告警阈值（MB），仅用于管理页红色提示，不自动清理；`<=0` 关闭告警 | 1024 |
 
+> **跨站客户端（Tauri / WebView 等内嵌前端）**：页面源与接口源不同时，需把客户端源加入白名单，并允许跨站 Cookie；Web 同源访问不受影响：
+>
+> ```yaml
+> sys:
+>   allowed-origins:
+>     - https://tauri.localhost
+> server:
+>   servlet:
+>     session:
+>       cookie:
+>         same-site: none
+>         secure: true
+> ```
+>
+> 跨源请求启用 CORS（`allowCredentials=true`，仅白名单来源），预检请求不经过登录校验；接口响应会暴露 `Content-Disposition` / `Content-Range` / `Accept-Ranges` / `Content-Length`。前端默认使用 `/api` 前缀；内嵌客户端可在页面脚本前注入 `window.__OPEN_ADMIN_API_BASE__`（origin 或完整 API 地址）覆盖运行时接口地址。Python 后端读取同名 `application.yml` 键，也可用对应环境变量 `SYS_ALLOWED_ORIGINS`、`SERVER_SERVLET_SESSION_COOKIE_SAME_SITE`、`SERVER_SERVLET_SESSION_COOKIE_SECURE` 覆盖（`SameSite=None` 时自动启用 `Secure`）。
+
 > **「记住我」密钥自动生成**：签名密钥保存在 `${sys.data-dir}/config/generated.properties`（首次启动自动创建，权限 600），无需配置环境变量。删除文件中的 `sys.remember-me-key` 并重启即可轮换密钥，所有旧令牌立即失效。登录页的「记住我」提示文案由 `sys.remember-me-days` 经 `public/site-info` 下发，改配置后刷新页面即生效。
 
 > 框架的 `.opencode/skills/` 与 `docs/open-admin/` 由 `oa-upgrade-docs` skill 按 `docs/framework-sync.json` 清单，从对应 tag 源码归档同步到业务项目根目录（无需配置）。同步范围与规则以清单为准。
 
-> **数据目录只配一个开关**：会话落盘（`${sys.data-dir}/session`）、日志（`${sys.data-dir}/logs`）、上传文件（`${sys.data-dir}/upload`）、自动生成值（`${sys.data-dir}/config/generated.properties`）都从 `sys.data-dir` 派生，它是**不带结尾斜杠**的根目录。换挂载点/数据卷时只改 `sys.data-dir` 即可，不要在结尾加 `/`（否则会拼出 `/data//session` 之类的路径）。需要单独指定某项时，在业务项目里覆盖对应的派生项（如 `server.servlet.session.store-dir`）。
+> **数据目录只配一个开关**：日志（`${sys.data-dir}/logs`）、上传文件（`${sys.data-dir}/upload`）、自动生成值（`${sys.data-dir}/config/generated.properties`）都从 `sys.data-dir` 派生，它是**不带结尾斜杠**的根目录。换挂载点/数据卷时只改 `sys.data-dir` 即可，不要在结尾加 `/`（否则会拼出 `/data//logs` 之类的路径）。需要单独指定某项时，在业务项目里覆盖对应的派生项。
 
 > **静态资源缓存与压缩**：框架默认开启 gzip 响应压缩；`/assets/**` 下是带内容哈希的构建产物，响应头为 `Cache-Control: public, max-age=31536000, immutable`，版本更新后文件名变化自然失效；根目录的品牌图/背景图（`logo.png`、`login_bg.jpg` 等）缓存 7 天；`index.html` 等未哈希页面仍走协商缓存（`Last-Modified`）。
 
-> **会话落盘（重启免登录）**：框架默认开启 `server.servlet.session.persistent`，正常停机时把 `HttpSession` 写入 `server.servlet.session.store-dir`，启动后恢复。仅对**单实例、优雅停机**有效：`kill -9`、JVM 崩溃、断电不会保留会话；多实例请改用 Spring Session 等共享会话方案。首次升级启动时旧的内存会话已丢失，所有用户需重新登录一次，之后正常重启不再需要。session 中的自定义属性必须可序列化；未挂载 `/data` 的项目请覆盖 `sys.data-dir`，或设置 `persistent: false` 关闭。
+> 「在线用户」列表复用同一套会话注册表，记录保存在内存，**仅单实例部署准确**；应用重启后会话与在线记录都会清空，用户需重新登录。多实例部署请引入 Spring Session 等共享会话方案，否则各节点只能看到本节点登录的用户。
 
-> **容器部署需调大停机宽限**：会话是在停机**最后一步**（Web 容器停止时）才写入 `store-dir`，而 `docker stop` / `docker compose up -d` 默认只等 10 秒（部分环境更短），超时即 SIGKILL，会话一个字节都写不出去。应用停机还要等 Lifecycle bean（线程池 `awaitTermination` 等）和 graceful 停机（默认最多 30 秒），所以请在 compose 里显式设置 `stop_grace_period: 60s`（或 `docker stop -t 60`）。判断方法：`docker inspect <容器> --format '{{.State.ExitCode}}'`，**137 表示被 SIGKILL**，143 才是正常退出。
-
-> 「在线用户」列表复用同一套会话注册表，记录保存在内存，**仅单实例部署准确**；应用重启后会话本身会恢复，在线记录则随用户下一次请求自动补登记（重启后尚未访问的用户不会立即出现在列表里）。多实例部署请先引入 Spring Session 等共享会话方案，否则各节点只能看到本节点登录的用户。
-
-> **同域多套应用必须区分 session cookie 名**：浏览器识别 cookie 只看 `name + domain + path`，**不看端口**。同一台主机（或同一域名）上部署多套 open-admin 应用、且都使用根路径（`server.servlet.context-path: /`）时，它们会共用同一个 `JSESSIONID`，互相覆盖对方 cookie 里的会话 id，表现为「用着用着就要求重新登录」；被覆盖的会话在服务端仍然存活，还会继续占用 `sys.maximum-sessions` 名额（见下方「并发登录策略」）。
+> **同域多套应用必须区分 session cookie 名**：浏览器识别 cookie 只看 `name + domain + path`，**不看端口**。同一台主机（或同一域名）上部署多套 open-admin 应用、且接口都使用固定的 `/api` 根路径时，它们会共用同一个 `JSESSIONID`，互相覆盖对方 cookie 里的会话 id，表现为「用着用着就要求重新登录」；被覆盖的会话会在服务端继续存活，直到会话空闲超时。
 >
 > 给每套应用配置不同的 cookie 名即可隔离：
 >
@@ -59,13 +68,11 @@
 >         name: DOCKER_ADMIN_SESSION   # 每套应用取不同值，建议「大写应用名 + _SESSION」
 > ```
 >
-> 更彻底的做法是给每套应用独立域名（cookie 天然按域名隔离）。各应用使用**互不嵌套**的非根 `context-path`（如 `/a`、`/b`）时，cookie 的 path 不同，也不会互相覆盖；但嵌套路径（如 `/a` 与 `/a/b`）仍会互相干扰。
+> 更彻底的做法是给每套应用独立域名（cookie 天然按域名隔离）。当前框架接口统一固定为 `/api` 前缀，不再通过 `context-path` 区分应用，请使用不同的 cookie 名或独立域名隔离。
 >
-> 启动日志会打印实际生效的 `name / path / timeout / persistent`，出现「莫名掉线」时先对比两个应用的值。
+> 启动日志会打印实际生效的 `name / path / timeout`，出现「莫名掉线」时先对比两个应用的值。
 
-> **并发登录策略**：默认 `sys.maximum-sessions=5` 且 `sys.max-sessions-prevents-login=true`，同一账号最多 5 个会话同时在线，第 6 次登录会被拒绝并提示 `sys.concurrent-login-blocked-message`。密码验证通过但被并发上限阻止时，登录页会弹出「清理登录设备」，用户可自助下线不再使用的设备后继续登录；票据固定 5 分钟有效。也可以在原设备退出、让管理员在「在线用户」强制下线，或等待会话空闲超时（`sys.session-idle-time`）后再登录。若希望新登录直接顶掉旧会话，把 `sys.max-sessions-prevents-login` 设为 `false`。若用户频繁「莫名掉线」且会话在服务端仍然存活，先排查上一条「同域多套应用必须区分 session cookie 名」。
-
-> 想收紧或放宽限制（例如恢复单点登录、或验证个人中心「登录设备」的多处登录提示），在业务项目 `application.yml` 的 `---` 之后覆盖 `sys.maximum-sessions` 即可。
+> 同一账号支持多处同时登录，不限制并发会话数；可在「在线用户」或个人中心「登录设备」下线其他会话。若用户频繁「莫名掉线」且会话在服务端仍然存活，先排查上一条「同域多套应用必须区分 session cookie 名」。
 
 ### 覆盖框架默认值
 
@@ -123,15 +130,13 @@ sys:
 | 连接池 | `spring.datasource.hikari` | Hikari 实时用量：活动 / 空闲 / 上限 / 等待线程；非 Hikari 数据源不展示 |
 | 系统版本 | `sys.app-version` | 业务项目（本系统）版本号 |
 | 框架版本 | `sys.framework-version` | open-admin 版本号 |
-| 最大并发会话数 | `sys.maximum-sessions` | 同一账号同时在线会话上限 |
-| 并发超限策略 | `sys.max-sessions-prevents-login` | `true` 阻止新登录，`false` 踢出旧会话 |
 | 会话空闲超时 | `sys.session-idle-time` | 单位分钟 |
 | 登录失败上限 | `sys.login-lock-max-attempts` | 单位次 |
 | 登录锁定时长 | `sys.login-lock-minutes` | 单位分钟 |
 | 文件存储方式 | `sys.file.store-type` | 本地存储 / S3 对象存储 |
 | 上传目录 | `sys.file.upload-path` | 本地上传路径 |
 | 临时文件清理 | `sys.file.clean-temp-minutes` | 单位分钟 |
-| 数据目录 | `sys.data-dir` | 数据根目录；会话、日志、上传文件在其下派生 |
+| 数据目录 | `sys.data-dir` | 数据根目录；日志、上传文件、自动生成配置在其下派生 |
 | 日志目录 | `logging.file.path` | 文件日志目录 |
 
 > 只读卡片不返回 S3 密钥、邮箱授权码、代理密码等敏感值，JDBC URL 中的密码同样脱敏；除运行时长、连接池用量、版本信息外，其余项都是启动期配置，改完需重启。
@@ -154,7 +159,7 @@ sys:
 | 邮件发送 | `email.default-to` | LIST | 空 | 默认收件人，多个用逗号分隔；发送时未填收件人则使用 |
 | 邮件发送 | `email.proxy` | PROXY | 空 | 代理 URL，留空表示不使用 |
 
-其余 `sys.*` 仍在 `application.yml` 中维护，**修改后需要重启**；原因是它们属于启动期装配（最大会话数、Quartz 开关、对象存储等）或安全结构性配置。
+其余 `sys.*` 仍在 `application.yml` 中维护，**修改后需要重启**；原因是它们属于启动期装配（会话超时、登录锁定、Quartz 开关、对象存储等）或安全结构性配置。
 
 ### 邮件发送
 
@@ -255,7 +260,7 @@ List<String> channels = sysConfigService.getList("cvs.capture.channels");
 - key 与分组 code 均需全局唯一，key 全小写、点分隔、段落内允许连字符，例如 `cvs.capture.start-time`
 - 可选类型：`bool` / `integer` / `decimal` / `string` / `text` / `time` / `list` / `select` / `proxy`，默认值类型需与声明类型一致
 - `proxy` 类型用于带凭据的代理地址：一个字段同时包含类型、主机、端口与账号密码，回显时密码为 `***`，保存时自动还原已存密码
-- `.asPublic()`：随 `/admin/public/site-info` 的 `config` 字段下发给未登录页面
+- `.asPublic()`：随 `/api/public/site-info` 的 `config` 字段下发给未登录页面
 - `.asSecret()`：接口只返回 `hasValue`，不回显值；不能同时 `.asPublic()`
 - `.asRequired()`：保存时不允许为空
 - `.allowEmpty()`：仅用于 `select`，允许保存空值表示「不设置」；不能与 `.asRequired()` 同时使用
@@ -293,7 +298,7 @@ public class DockerConfigProvider implements ConfigProvider {
 求值时机与语义：
 
 - **启动阶段不求值**，所以不会因为业务表未初始化而启动失败；
-- 每次 `GET admin/sys-config/items` / `value` 请求对同一个 supplier 只求值一次，一个分组多个动态项不会重复查库；
+- 每次 `GET api/sys-config/items` / `value` 请求对同一个 supplier 只求值一次，一个分组多个动态项不会重复查库；
 - 保存时用最新选项校验，选项已删除的旧值会被拒绝；
 - 动态项加载失败时，该项按空选项渲染并记录 `warn`，不影响参数页其他配置；保存时返回「选项加载失败」；
 - 业务侧 `getString` / `getInt` 等读取配置值**不会**触发 supplier，`application.yml` 中的值也不做成员校验；
@@ -381,7 +386,7 @@ docker run -d --name rustfs -p 9000:9000 -p 9001:9001 \
 
 启动后把上面的 `access-key` / `secret-key` 改为 `openadmin` 即可；`bucket-name` 指定的桶需先在控制台创建。
 
-文件 `objectName` 带可见性前缀（如 `public/202607/xxx.jpg` / `private/202607/xxx.pdf`），本地磁盘路径 = `sys.file.upload-path` + `objectName`，与 URL `/file/{objectName}` 完全一致。
+文件 `objectName` 带可见性前缀（如 `public/202607/xxx.jpg` / `private/202607/xxx.pdf`），本地磁盘路径 = `sys.file.upload-path` + `objectName`，与 URL `/api/file/{objectName}` 完全一致。
 
 ## 临时文件自动清理
 
@@ -394,14 +399,16 @@ docker run -d --name rustfs -p 9000:9000 -p 9001:9001 \
 
 完整配置项见 `SystemProperties.java`。
 
-## Servlet Context-Path
+## API 前缀
 
-| 位置 | 配置 |
-|------|------|
-| 后端 `application.yml` | `server.servlet.context-path` |
-| 前端 `web/.env` | `VITE_SERVER_SERVLET_CONTEXT_PATH` |
+前后端统一使用**写死的 `/api` 前缀**，没有 servlet context-path，也不需要 `.env` 配置：
 
-前端 `HttpClient` 自动带上 context-path 前缀；硬编码 URL 用 `UrlUtils.contextPath(path)` 拼接。
+- `web/src/framework/utils/ApiConfig.ts` 固定导出 `/api`（`API_BASE` / `getApiBaseUrl()`）；
+- `HttpClient` 自动在该前缀下发起 `/api/**`、`/api/file/**` 等请求；
+- 图片/文件/静态资源等直连地址直接写 `/api/...`（不再提供 `UrlUtils.contextPath`）；
+- 开发时 `web/vite.config.js` 只需一条 `/api` 代理到后端；生产反向代理也只需转发 `/api`；
+- 后端静态资源按目录结构直接映射：Java 放 `src/main/resources/static/api/...`；Python 放 `python/src/open_admin/static/api/...`，URL 即 `/api/...`，由静态资源默认处理提供，无需额外资源映射；
+- `UrlUtils.toWebsocketUrl(path)` 可把相对路径转换为对应 WebSocket 地址，`getApiOrigin()` 返回接口地址的 origin。
 
 ## 主题定制
 
@@ -552,7 +559,7 @@ setMenuMode('top_side');
 | `sys.ui.menu-mode` | select | `top_side` | `top` 全顶部菜单 / `top_side` 顶部+侧边菜单 / `side` 全侧边菜单 |
 
 - **优先级**：用户在本地自定义的 `oa-theme-preset` / `oa-layout-tabs` / `oa-menu-mode` 高于系统参数；已自定义用户不受默认值变更影响。
-- 三项均声明为 `publicVisible`，随 `/admin/public/site-info` 的 `config` 字段下发，前端在后台布局渲染前应用，避免闪一下默认样式。
+- 三项均声明为 `publicVisible`，随 `/api/public/site-info` 的 `config` 字段下发，前端在后台布局渲染前应用，避免闪一下默认样式。
 - 业务侧可通过 `applyServerUiDefaults(siteInfo.config)` 手动应用，或用 `getDefaultPresetKey()` / `getDefaultLayoutMode()` / `getDefaultMenuMode()` 读取当前全局默认。
 
 ### 恢复默认

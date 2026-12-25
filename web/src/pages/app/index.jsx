@@ -123,7 +123,7 @@ export default class extends React.Component {
      * 新增应用：保存后立即部署。
      */
     handleSave = value => {
-        HttpClient.post('admin/app/saveAndDeploy', value).then(rs => {
+        HttpClient.post('app/saveAndDeploy', value).then(rs => {
             message.success(rs.message || '应用已保存，正在部署')
             this.reload()
             this.setState({deployVisible: false})
@@ -149,7 +149,7 @@ export default class extends React.Component {
     }
 
     handleEditFinish = values => {
-        HttpClient.post('admin/app/updateBaseInfo', values).then(rs => {
+        HttpClient.post('app/updateBaseInfo', values).then(rs => {
             message.success(rs.message || '保存成功')
             this.setState({editVisible: false})
             this.reload()
@@ -164,7 +164,7 @@ export default class extends React.Component {
             this.setState({tagOptions: []})
             return
         }
-        HttpClient.get('admin/image/tags', {imageUrl}).then(rs => {
+        HttpClient.get('image/tags', {imageUrl}).then(rs => {
             this.setState({tagOptions: rs.data || []})
         }).catch(() => {
             this.setState({tagOptions: []})
@@ -252,11 +252,11 @@ export default class extends React.Component {
                                 <FieldOrgTreeSelect placeholder='全部组织机构'/>
                             </Form.Item>
                             <Form.Item label='运行主机' name='hostId'>
-                                <FieldRemoteSelect url="admin/host/options" placeholder='全部主机'/>
+                                <FieldRemoteSelect url="host/options" placeholder='全部主机'/>
                             </Form.Item>
                         </>
                     )}
-                    request={(params) => HttpClient.get('admin/app/list', params)}
+                    request={(params) => HttpClient.get('app/list', params)}
                     columns={this.columns}
 
                 />
@@ -305,7 +305,7 @@ export default class extends React.Component {
 
                             <Col span={12}>
                                 <Form.Item name={['host', 'id']} label='部署主机' required rules={[{required: true}]}>
-                                    <FieldRemoteSelect showSearch url="admin/host/options"/>
+                                    <FieldRemoteSelect showSearch url="host/options"/>
                                 </Form.Item>
                             </Col>
 

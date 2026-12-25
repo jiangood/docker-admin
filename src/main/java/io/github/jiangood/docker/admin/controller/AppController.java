@@ -40,7 +40,7 @@ import java.util.Map;
 
 @RestController
 @Slf4j
-@RequestMapping("admin/app")
+@RequestMapping("api/app")
 public class AppController {
 
     @Resource
@@ -155,7 +155,7 @@ public class AppController {
 
     /**
      * 应用容器的详情（基本信息 + 只读配置），供应用详情页的通用容器组件使用。
-     * 与主机维度的 {@code admin/container/inspect} 相对，这里额外做了组织数据权限校验。
+     * 与主机维度的 {@code api/container/inspect} 相对，这里额外做了组织数据权限校验。
      */
     @HasPermission("app:view")
     @RequestMapping("containerDetail")

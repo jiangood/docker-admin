@@ -10,7 +10,7 @@ import {
   Loading3QuartersOutlined,
   MinusCircleTwoTone
 } from "@ant-design/icons";
-import {DateUtils, getToken, HttpClient, Page, PageUtils, PermUtils, ProTable, UrlUtils, ViewText} from "@jiangood/open-admin";
+import {apiUrl, DateUtils, getToken, HttpClient, Page, PageUtils, PermUtils, ProTable, ViewText} from "@jiangood/open-admin";
 import {dockerfileInContext} from "../../buildPath";
 import LogView from "../../components/LogView";
 import LinkButton from "../../components/LinkButton";
@@ -149,10 +149,10 @@ export default class extends React.Component {
     this.loadVersions()
     this.loadApps()
     if (PermUtils.hasPermission('registry:view')) {
-      HttpClient.get('admin/registry/options').then(rs => this.setState({registryOptions: rs.data || []}))
+      HttpClient.get('registry/options').then(rs => this.setState({registryOptions: rs.data || []}))
     }
     // 代码源类型决定是否展示「GitLab 自动配置」（该接口仅要求登录）
-    HttpClient.get('admin/code-source/options')
+    HttpClient.get('code-source/options')
       .then(rs => this.setState({codeSources: rs.data || []}))
       .catch(() => this.setState({codeSources: []}))
 
@@ -169,15 +169,15 @@ export default class extends React.Component {
   }
 
   loadProject = () => {
-    HttpClient.get('admin/project/get', {id: this.id}).then(rs => this.setState({project: rs.data}))
+    HttpClient.get('project/get', {id: this.id}).then(rs => this.setState({project: rs.data}))
   }
 
   loadVersions = () => {
-    HttpClient.get('admin/project/versionList', {projectId: this.id}).then(rs => this.setState({versions: rs.data || []}))
+    HttpClient.get('project/versionList', {projectId: this.id}).then(rs => this.setState({versions: rs.data || []}))
   }
 
   loadApps = () => {
-    HttpClient.get('admin/project/apps', {projectId: this.id}).then(rs => this.setState({apps: rs.data || []}))
+    HttpClient.get('project/apps', {projectId: this.id}).then(rs => this.setState({apps: rs.data || []}))
   }
 
   reload = () => {
@@ -197,14 +197,14 @@ export default class extends React.Component {
       params.refType = 'TAG'
       params.tag = row.tag
     }
-    HttpClient.get("admin/project/build", params).then(rs => {
+    HttpClient.get("project/build", params).then(rs => {
       message.success(rs.message || '构建已开始')
       this.reload()
     })
   }
 
   stop = row => {
-    HttpClient.get("admin/project/stopBuild", row).then(rs => {
+    HttpClient.get("project/stopBuild", row).then(rs => {
       message.success(rs.message || '已请求停止构建')
       this.reload()
     })
@@ -230,21 +230,21 @@ export default class extends React.Component {
 
   triggerPipeline = () => {
     // 远程 tag 列表已按版本倒序、分支列表已按常见主分支优先排序，故取第一项作为默认值
-    HttpClient.get('admin/project/tags', {projectId: this.id}).then(rs => {
+    HttpClient.get('project/tags', {projectId: this.id}).then(rs => {
       const options = rs.data || []
       this.setState({tagOptions: options})
       this.selectDefault('tag', options)
     })
-    HttpClient.get('admin/project/branches', {projectId: this.id}).then(rs => {
+    HttpClient.get('project/branches', {projectId: this.id}).then(rs => {
       const options = rs.data || []
       this.setState({branchOptions: options})
       this.selectDefault('branch', options)
     })
     // 构建主机列表：所有主机都可选；默认选中系统参数里的默认构建主机（未配置则不选，后端回退默认 runner）
-    HttpClient.get('admin/host/options').then(rs => {
+    HttpClient.get('host/options').then(rs => {
       this.setState({buildHostOptions: rs.data || []})
     })
-    HttpClient.get('admin/host/default').then(rs => {
+    HttpClient.get('host/default').then(rs => {
       this.selectValue('buildHostId', rs.data)
     })
     this.setState({showTrigger: true, refType: 'BRANCH'})
@@ -263,7 +263,7 @@ export default class extends React.Component {
 
   submitTrigger = (values) => {
     const params = {...values, refType: this.state.refType}
-    HttpClient.get("admin/project/build", params).then(rs => {
+    HttpClient.get("project/build", params).then(rs => {
       message.success(rs.message || '构建已开始')
       this.setState({showTrigger: false})
       this.reload()
@@ -279,14 +279,14 @@ export default class extends React.Component {
   }
 
   cleanError = () => {
-    HttpClient.get("admin/project/cleanErrorLog", {id: this.state.project.id}).then(rs => {
+    HttpClient.get("project/cleanErrorLog", {id: this.state.project.id}).then(rs => {
       message.success(rs.message || '已清理失败记录')
       this.actionRef.current.reload()
     })
   }
 
   resetWebhook = () => {
-    HttpClient.get("admin/project/resetWebhook", {id: this.state.project.id}).then(rs => {
+    HttpClient.get("project/resetWebhook", {id: this.state.project.id}).then(rs => {
       message.success(rs.message || 'Webhook 地址已重置')
       this.loadProject()
     })
@@ -299,8 +299,8 @@ export default class extends React.Component {
     }
     this.setState({webhookAutoLoading: true})
     const request = checked
-      ? HttpClient.get('admin/project/enableWebhook', {id, hookUrl: this.webhookUrl()})
-      : HttpClient.get('admin/project/disableWebhook', {id})
+      ? HttpClient.get('project/enableWebhook', {id, hookUrl: this.webhookUrl()})
+      : HttpClient.get('project/disableWebhook', {id})
     request.then(rs => {
       message.success(rs.message || (checked ? 'Webhook 已开启' : 'Webhook 已关闭'))
       this.loadProject()
@@ -310,7 +310,7 @@ export default class extends React.Component {
 
   toggleBranchBuild = (checked) => {
     this.setState({webhookBranchLoading: true})
-    HttpClient.get('admin/project/setWebhookBranch', {id: this.state.project.id, enabled: checked})
+    HttpClient.get('project/setWebhookBranch', {id: this.state.project.id, enabled: checked})
       .then(rs => {
         message.success(rs.message || (checked ? '已开启分支构建' : '已关闭分支构建'))
         // 开关状态变了，丢弃未保存的输入，避免显示的配置与实际生效的不一致
@@ -322,7 +322,7 @@ export default class extends React.Component {
 
   toggleNotifyEmail = (checked) => {
     this.setState({notifyEmailLoading: true})
-    HttpClient.get('admin/project/setNotifyEmail', {id: this.state.project.id, enabled: checked})
+    HttpClient.get('project/setNotifyEmail', {id: this.state.project.id, enabled: checked})
       .then(rs => {
         message.success(rs.message || (checked ? '已开启构建邮件通知' : '已关闭构建邮件通知'))
         this.loadProject()
@@ -348,7 +348,7 @@ export default class extends React.Component {
 
   saveLatestOnly = (checked) => {
     this.setState({latestOnlyLoading: true})
-    HttpClient.get('admin/project/setLatestOnly', {id: this.state.project.id, enabled: checked})
+    HttpClient.get('project/setLatestOnly', {id: this.state.project.id, enabled: checked})
       .then(rs => {
         message.success(rs.message || (checked ? '已开启仅构建 latest' : '已关闭仅构建 latest'))
         this.loadProject()
@@ -367,7 +367,7 @@ export default class extends React.Component {
     const id = this.state.project.id
     const branches = (this.branchText() || '').trim()
     this.setState({webhookBranchLoading: true})
-    HttpClient.get('admin/project/setWebhookBranches', {id, branches})
+    HttpClient.get('project/setWebhookBranches', {id, branches})
       .then(rs => {
         message.success(rs.message || '构建分支已保存')
         this.setState({webhookBranchesText: null})
@@ -379,7 +379,7 @@ export default class extends React.Component {
   webhookUrl = () => {
     const token = this.state.project?.webhookToken
     if (!token) return ''
-    return window.location.origin + UrlUtils.contextPath('/admin/public/webhook/' + token)
+    return window.location.origin + apiUrl('/api/public/webhook/' + token)
   }
 
   columns = [
@@ -590,7 +590,7 @@ export default class extends React.Component {
              footer={null}
              onCancel={this.closeLog}>
         {logRow
-          ? <LogView url={'/admin/ws/task-log/' + logRow.id} websocket={true}/>
+          ? <LogView url={'/api/ws/task-log/' + logRow.id} websocket={true}/>
           : null}
       </Modal>
 
@@ -629,7 +629,7 @@ export default class extends React.Component {
             )}
             request={(params) => {
               params.projectId = project.id
-              return HttpClient.get("admin/buildLog/list", params).then(rs => {
+              return HttpClient.get("buildLog/list", params).then(rs => {
                 // 第一页的内容才是项目最新记录，用于决定「重试」按钮归属（翻页时沿用已有值）
                 if (!params.page || params.page === 1) {
                   const content = rs.data?.content || []

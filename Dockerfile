@@ -28,5 +28,4 @@ COPY --from=web /build/dist/ ./static/
 
 EXPOSE 8601
 ENV SERVER_PORT=8601
-ENV SERVER_SERVLET_CONTEXT_PATH=/
 ENTRYPOINT ["java","-Djava.security.egd=file:/dev/./urandom","-Duser.timezone=Asia/Shanghai","-jar","/home/app.jar"]

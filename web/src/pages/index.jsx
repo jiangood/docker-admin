@@ -8,7 +8,7 @@ import {formatBytes} from '../components/container/utils'
 /**
  * 首页看板，参考 Rancher 首页：顶部一组全局资源概览，下面是逐主机的资源明细。
  * <p>
- * 数据只来自 {@code admin/home/hostSummary}（一次 {@code docker info}，后端 30 秒缓存），
+ * 数据只来自 {@code api/home/hostSummary}（一次 {@code docker info}，后端 30 秒缓存），
  * 展示主机数、CPU 核数、内存容量、容器与镜像数等静态容量，不触发 {@code docker stats}。
  */
 
@@ -20,7 +20,7 @@ function HostResourceBoard() {
     const load = useCallback(refresh => {
         setLoading(true)
         setFailed(false)
-        HttpClient.get('admin/home/hostSummary', refresh ? {refresh: true} : {}, {toastError: false})
+        HttpClient.get('home/hostSummary', refresh ? {refresh: true} : {}, {toastError: false})
             .then(rs => setData(rs.data))
             .catch(() => setFailed(true))
             .finally(() => setLoading(false))

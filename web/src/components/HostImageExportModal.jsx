@@ -1,7 +1,7 @@
 import {Alert, Button, Descriptions, Modal, Space, Spin, Typography} from 'antd'
 import {DownloadOutlined} from '@ant-design/icons'
 import React from 'react'
-import {HttpClient, UrlUtils} from '@jiangood/open-admin'
+import {apiUrl, HttpClient} from '@jiangood/open-admin'
 import LogView from './LogView'
 import {formatBytes} from './container/utils'
 
@@ -64,7 +64,7 @@ export default class HostImageExportModal extends React.Component {
             return Promise.resolve(undefined)
         }
         const options = {toastError: false}
-        return HttpClient.get('admin/host/exportImage/status', {
+        return HttpClient.get('host/exportImage/status', {
             id: this.props.hostId,
             image: record.id,
         }, options).then(rs => {
@@ -106,7 +106,7 @@ export default class HostImageExportModal extends React.Component {
             return
         }
         this.setState({starting: true, error: null, downloaded: false})
-        HttpClient.postForm('admin/host/exportImage/start', {
+        HttpClient.postForm('host/exportImage/start', {
             id: this.props.hostId,
             image: record.id,
         }).then(() => {
@@ -140,7 +140,7 @@ export default class HostImageExportModal extends React.Component {
 
     downloadUrl = () => {
         const task = this.state.task
-        return UrlUtils.contextPath('/admin/host/exportImage/download')
+        return apiUrl('/api/host/exportImage/download')
             + '?logId=' + encodeURIComponent(task.logId)
     }
 
@@ -271,7 +271,7 @@ export default class HostImageExportModal extends React.Component {
                           ]}/>
 
             <LogView key={task.logId}
-                     url={'/admin/ws/task-log/' + task.logId}
+                     url={'/api/ws/task-log/' + task.logId}
                      websocket={true}
                      height={320}
                      onClose={this.onLogClose}/>

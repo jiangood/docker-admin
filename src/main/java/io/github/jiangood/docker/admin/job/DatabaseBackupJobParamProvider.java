@@ -25,7 +25,7 @@ public class DatabaseBackupJobParamProvider implements JobParamFieldProvider {
         proxy.setLabel("发送邮件代理");
         proxy.setPlaceholder("不使用代理");
         proxy.setValueType("select");
-        proxy.setComponentProps(Map.of("url", "admin/proxy/options"));
+        proxy.setComponentProps(Map.of("url", "proxy/options"));
         return List.of(proxy);
     }
 }

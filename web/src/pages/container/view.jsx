@@ -52,13 +52,13 @@ export default class extends React.Component {
         this.load()
     }
 
-    /** 读取容器 inspect：应用维度走 admin/app/containerDetail（带组织数据权限），主机维度走主机 + 容器 */
+    /** 读取容器 inspect：应用维度走 api/app/containerDetail（带组织数据权限），主机维度走主机 + 容器 */
     load = () => {
         const {hostId, containerId, appId} = this.state.params
         const request = appId
-            ? HttpClient.get('admin/app/containerDetail', {id: appId}, {toastError: false})
+            ? HttpClient.get('app/containerDetail', {id: appId}, {toastError: false})
             : (hostId && containerId
-                ? HttpClient.get('admin/container/inspect', {hostId, containerId}, {toastError: false})
+                ? HttpClient.get('container/inspect', {hostId, containerId}, {toastError: false})
                 : null)
         if (!request) {
             this.setState({loading: false, error: '缺少容器信息'})
@@ -77,7 +77,7 @@ export default class extends React.Component {
     action = (name, extra) => {
         const {hostId, containerId} = this.state.params
         const targetId = (this.state.detail && this.state.detail.id) || containerId
-        return HttpClient.post(`admin/container/${name}`, null,
+        return HttpClient.post(`container/${name}`, null,
             {...extra, hostId, containerId: targetId}).then(rs => {
             message.success(rs.message || '操作成功')
             setTimeout(this.load, 600)
@@ -116,7 +116,7 @@ export default class extends React.Component {
         const targetId = (detail && detail.id) || params.containerId
         this.setState({removing: true, removeError: null})
         // 失败原因在弹窗里内联展示（不再额外弹全局错误提示），方便对照重试
-        HttpClient.post('admin/container/remove', null,
+        HttpClient.post('container/remove', null,
             {hostId: params.hostId, containerId: targetId, force}, {autoShowErrorMessage: false})
             .then(rs => {
                 this.setState({removing: false})
@@ -153,14 +153,14 @@ export default class extends React.Component {
         const removeRunning = isRunningState(detail.state)
         // 以 inspect 结果为准：应用重新部署后 URL 里的 containerId 可能已经过期
         const targetId = detail.id || containerId
-        const logUrl = appId ? `/admin/ws/log/${appId}` : wsContainerLogPath(hostId, targetId)
+        const logUrl = appId ? `/api/ws/log/${appId}` : wsContainerLogPath(hostId, targetId)
         const logDownloadUrl = appId
-            ? `/admin/app/containerLogDownload?id=${encodeURIComponent(appId)}`
-            : `/admin/container/logDownload?hostId=${encodeURIComponent(hostId)}`
+            ? `/api/app/containerLogDownload?id=${encodeURIComponent(appId)}`
+            : `/api/container/logDownload?hostId=${encodeURIComponent(hostId)}`
                 + `&containerId=${encodeURIComponent(targetId)}`
         const logsUrl = appId
-            ? `/admin/app/containerLogs?id=${encodeURIComponent(appId)}`
-            : `/admin/container/logs?hostId=${encodeURIComponent(hostId)}`
+            ? `/api/app/containerLogs?id=${encodeURIComponent(appId)}`
+            : `/api/container/logs?hostId=${encodeURIComponent(hostId)}`
                 + `&containerId=${encodeURIComponent(targetId)}`
 
         const runningDuration = running ? formatRunningDuration(detail.startedAt) : null

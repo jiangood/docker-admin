@@ -11,7 +11,7 @@ final class WebSocketPathUtils {
     }
 
     /**
-     * @param path   完整请求路径，如 {@code /docker-admin/admin/ws/container-log/{hostId}/{containerId}}
+     * @param path   完整请求路径，如 {@code /docker-admin/api/ws/container-log/{hostId}/{containerId}}
      * @param marker 标记段，如 {@code container-log}
      * @return marker 之后的路径段数组；未找到时返回 {@code null}
      */

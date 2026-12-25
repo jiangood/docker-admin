@@ -7,10 +7,10 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 
 export default defineConfig(({mode, command}) => {
     const env = loadEnv(mode, process.cwd(), '');
-    const servletContext = env.VITE_SERVER_SERVLET_CONTEXT_PATH;
     const serverPort = env.SERVER_PORT;
     const port = Number(env.PORT);
-    console.log('前端端口' + port + ',后端端口' + serverPort + ',请求上下文' + servletContext)
+    const backendTarget = `http://127.0.0.1:${serverPort}`;
+    console.log('前端端口' + port + ',后端端口' + serverPort)
 
     return {
         define: {
@@ -34,8 +34,8 @@ export default defineConfig(({mode, command}) => {
             // 端口被占用时直接报错，避免 Vite 自动顺延到下一个端口（如 8601）而抢占后端端口。
             strictPort: true,
             proxy: {
-                [servletContext]: {
-                    target: `http://127.0.0.1:${serverPort}`,
+                '/api': {
+                    target: backendTarget,
                     changeOrigin: true,
                     ws: true,
                 },

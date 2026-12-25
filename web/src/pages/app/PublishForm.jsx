@@ -24,23 +24,23 @@ export default class extends React.Component {
             this.setState({appLoading: false})
         })
 
-        HttpClient.get('admin/app/versions', {id: this.id}).then(rs => {
+        HttpClient.get('app/versions', {id: this.id}).then(rs => {
             this.setState({versionOptions: rs.data || []})
         })
-        HttpClient.get('admin/app/configVersions', {id: this.id}).then(rs => {
+        HttpClient.get('app/configVersions', {id: this.id}).then(rs => {
             this.setState({configVersions: rs.data || []})
         })
     }
 
     /** 重新读取应用信息 */
     reloadApp = () => {
-        return HttpClient.get('admin/app/get', {id: this.id}).then(rs => {
+        return HttpClient.get('app/get', {id: this.id}).then(rs => {
             this.setState({app: rs.data})
         })
     }
 
     rollbackConfig = (versionId) => {
-        HttpClient.get('admin/app/rollbackConfig', {id: this.id, versionId}).then(rs => {
+        HttpClient.get('app/rollbackConfig', {id: this.id, versionId}).then(rs => {
             message.success(rs.message || '已提交回滚部署')
             this.props.onChange({redeploy: true, tabs: ['containerConfig']})
         })
@@ -48,13 +48,13 @@ export default class extends React.Component {
 
     setAutoDeploy = (autoDeploy) => {
         // 自动发布开关不影响容器，不通知父级刷新；保持开关自身状态即可
-        HttpClient.get("admin/app/autoDeploy", {id: this.id, autoDeploy}).then(() => {
+        HttpClient.get("app/autoDeploy", {id: this.id, autoDeploy}).then(() => {
             this.setState(s => ({app: {...s.app, autoDeploy}}))
         })
     }
 
     updateVersion = (values) => {
-        HttpClient.get("admin/app/updateVersion", {id: this.id, version: values.version}).then(rs => {
+        HttpClient.get("app/updateVersion", {id: this.id, version: values.version}).then(rs => {
             message.success(rs.message || '部署已开始')
             // 版本变化会影响容器配置元数据（镜像声明的端口 / 卷），一并刷新
             this.props.onChange({redeploy: true, tabs: ['containerConfig']})
@@ -62,7 +62,7 @@ export default class extends React.Component {
     }
     copyApp = (values) => {
         const hide = message.loading('复制中..', 0)
-        HttpClient.post("admin/app/copyApp", {
+        HttpClient.post("app/copyApp", {
             appId: this.id,
             hostId: values.hostId,
             name: values.name
@@ -82,7 +82,7 @@ export default class extends React.Component {
 
     migrateApp = (values) => {
         const hide = message.loading('迁移中..', 0)
-        HttpClient.post('admin/app/migrateApp', {
+        HttpClient.post('app/migrateApp', {
             appId: this.id,
             hostId: values.hostId
         }).then(rs => {
@@ -93,12 +93,12 @@ export default class extends React.Component {
     }
 
     /**
-     * 名称是否已被其他应用占用（配合后端 admin/app/existsName）。
+     * 名称是否已被其他应用占用（配合后端 api/app/existsName）。
      */
     checkNameUnique = (value) => {
         // 第二个回调只处理“接口请求失败”，放行交给提交时后端校验兜底；
         // 命中重名时在上面 reject，不会被这里吞掉。
-        return HttpClient.get('admin/app/existsName', {name: value}).then(rs => {
+        return HttpClient.get('app/existsName', {name: value}).then(rs => {
             if (rs.data) {
                 return Promise.reject(new Error('应用名称已存在'))
             }
@@ -206,7 +206,7 @@ export default class extends React.Component {
                     </Form.Item>
 
                     <Form.Item name='hostId' style={{marginBottom: 0}} rules={[{required: true}]}>
-                        <FieldRemoteSelect url='admin/host/options' placeholder='请选择新主机' style={{width: 300}}/>
+                        <FieldRemoteSelect url='host/options' placeholder='请选择新主机' style={{width: 300}}/>
                     </Form.Item>
 
                     <Button type="primary" htmlType='submit'>确定复制</Button>
@@ -222,7 +222,7 @@ export default class extends React.Component {
                 </div>
                 <Form onFinish={this.migrateApp} layout='inline'>
                     <Form.Item name='hostId' style={{marginBottom: 0}} rules={[{required: true}]}>
-                        <FieldRemoteSelect url='admin/host/options' placeholder='请选择目标主机' style={{width: 300}}/>
+                        <FieldRemoteSelect url='host/options' placeholder='请选择目标主机' style={{width: 300}}/>
                     </Form.Item>
 
                     <Perm code='app:migrate'>

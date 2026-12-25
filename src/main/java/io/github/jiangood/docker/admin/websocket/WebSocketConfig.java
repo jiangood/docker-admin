@@ -66,22 +66,22 @@ public class WebSocketConfig implements WebSocketConfigurer {
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         // 容器实时日志
-        register(registry, handler, "/admin/ws/log/{id}", handshakeInterceptor);
+        register(registry, handler, "/api/ws/log/{id}", handshakeInterceptor);
 
         // 通用容器实时日志（主机 + 容器维度）
-        register(registry, genericContainerLogHandler, "/admin/ws/container-log/{hostId}/{containerId}",
+        register(registry, genericContainerLogHandler, "/api/ws/container-log/{hostId}/{containerId}",
                 genericContainerLogHandshakeInterceptor);
 
         // 容器交互式控制台
-        register(registry, containerExecHandler, "/admin/ws/container-exec/{hostId}/{containerId}",
+        register(registry, containerExecHandler, "/api/ws/container-exec/{hostId}/{containerId}",
                 containerExecHandshakeInterceptor);
 
         // 主机 Docker CLI（辅助容器内的交互式 shell）
-        register(registry, hostCliHandler, "/admin/ws/host-cli/{hostId}", hostCliHandshakeInterceptor);
+        register(registry, hostCliHandler, "/api/ws/host-cli/{hostId}", hostCliHandshakeInterceptor);
 
         // 通用任务实时日志（构建、部署、导出等长任务统一走这里；
         // 鉴权依据任务租约的类型权限，见 TaskLogHandshakeInterceptor）
-        register(registry, syncLogHandler, "/admin/ws/task-log/{logId}", taskLogHandshakeInterceptor);
+        register(registry, syncLogHandler, "/api/ws/task-log/{logId}", taskLogHandshakeInterceptor);
     }
 
     /**

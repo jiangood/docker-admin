@@ -1,4 +1,4 @@
-import {UrlUtils} from "@jiangood/open-admin";
+import {apiUrl, UrlUtils} from "@jiangood/open-admin";
 
 /**
  * 主机 Docker CLI WebSocket 完整地址。
@@ -9,6 +9,6 @@ import {UrlUtils} from "@jiangood/open-admin";
  */
 export function wsHostCliUrl(hostId, session) {
     const query = session ? `?session=${encodeURIComponent(session)}` : ''
-    const path = UrlUtils.contextPath(`/admin/ws/host-cli/${encodeURIComponent(hostId)}${query}`)
+    const path = apiUrl(`/api/ws/host-cli/${encodeURIComponent(hostId)}${query}`)
     return UrlUtils.getWebsocketBaseUrl() + path
 }

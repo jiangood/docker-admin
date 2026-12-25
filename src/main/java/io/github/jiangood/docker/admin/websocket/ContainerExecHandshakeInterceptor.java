@@ -17,7 +17,7 @@ import java.util.Map;
 
 /**
  * 容器控制台 WebSocket 握手鉴权：
- * {@code /admin/ws/container-exec/{hostId}/{containerId}?shell=/bin/bash}。
+ * {@code /api/ws/container-exec/{hostId}/{containerId}?shell=/bin/bash}。
  * <p>
  * 控制台等价于在目标主机容器内执行任意命令，属于高风险能力，需要 {@code container:exec} 权限。
  */

@@ -1,7 +1,7 @@
 import {Alert, Button, Card, Descriptions, Drawer, message, Popconfirm, Space, Spin, Table, Tabs, Typography} from 'antd'
 import {CloudSyncOutlined, DownloadOutlined} from '@ant-design/icons'
 import React from 'react'
-import {HttpClient, Page, PageUtils, Perm, PermActions, UrlUtils} from "@jiangood/open-admin"
+import {apiUrl, HttpClient, Page, PageUtils, Perm, PermActions} from "@jiangood/open-admin"
 import LogView from '../../components/LogView'
 import EnvVarsModal from '../../components/EnvVarsModal'
 import LinkButton from '../../components/LinkButton'
@@ -47,14 +47,14 @@ export default class extends React.Component {
     }
 
     loadImage = () => {
-        HttpClient.get('admin/image/get', {id: this.id}).then(rs => {
+        HttpClient.get('image/get', {id: this.id}).then(rs => {
             const image = rs.data
             this.setState({image})
             if (image) {
-                HttpClient.get('admin/image/tagsDetail', {id: this.id}).then(r => {
+                HttpClient.get('image/tagsDetail', {id: this.id}).then(r => {
                     this.setState({tags: r.data || []})
                 })
-                HttpClient.get('admin/image/apps', {imageUrl: image.imageUrl}).then(r => {
+                HttpClient.get('image/apps', {imageUrl: image.imageUrl}).then(r => {
                     this.setState({apps: r.data || []})
                 })
                 this.pollTasks()
@@ -86,7 +86,7 @@ export default class extends React.Component {
         if (!image) {
             return
         }
-        HttpClient.get('admin/image/export/tasks', {imageUrl: image.imageUrl}).then(rs => {
+        HttpClient.get('image/export/tasks', {imageUrl: image.imageUrl}).then(rs => {
             const exportTasks = rs.data || []
             const mine = drawer
                 ? exportTasks.find(t => t.imageUrl === drawer.imageUrl && t.tag === drawer.tag)
@@ -131,7 +131,7 @@ export default class extends React.Component {
             return
         }
         this.setState({starting: true})
-        HttpClient.postForm('admin/image/export/start', {
+        HttpClient.postForm('image/export/start', {
             imageUrl: drawer.imageUrl,
             tag: drawer.tag,
         }).then(rs => {
@@ -153,7 +153,7 @@ export default class extends React.Component {
         if (!drawer) {
             return
         }
-        HttpClient.get('admin/image/export/status', {imageUrl: drawer.imageUrl, tag: drawer.tag}).then(rs => {
+        HttpClient.get('image/export/status', {imageUrl: drawer.imageUrl, tag: drawer.tag}).then(rs => {
             const data = rs.data || {}
             if (!data.ready) {
                 return
@@ -177,7 +177,7 @@ export default class extends React.Component {
         if (!task) {
             return
         }
-        HttpClient.postForm('admin/image/export/delete', {logId: task.logId}).then(rs => {
+        HttpClient.postForm('image/export/delete', {logId: task.logId}).then(rs => {
             message.success(rs.message || '已删除导出归档')
             this.setState({drawer: null})
             this.pollTasks()
@@ -194,7 +194,7 @@ export default class extends React.Component {
             imageUrl: task.imageUrl,
             tag: task.tag,
         })
-        return UrlUtils.contextPath('/admin/image/export/download') + '?' + params.toString()
+        return apiUrl('/api/image/export/download') + '?' + params.toString()
     }
 
     /** 还没有导出任务：说明 + 「确定」开始导出。 */
@@ -223,7 +223,7 @@ export default class extends React.Component {
                     : <Alert type='success' showIcon
                              message='导出完成，点击右上角「下载」保存 tar；下载后临时文件即删除'/>}
             <LogView key={task.logId}
-                     url={'/admin/ws/task-log/' + task.logId}
+                     url={'/api/ws/task-log/' + task.logId}
                      websocket={true}
                      height={460}
                      onClose={this.onExportFinished}/>

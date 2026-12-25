@@ -1,6 +1,6 @@
 import {LazyLog, ScrollFollow} from "@melloware/react-logviewer";
 import React from "react";
-import {UrlUtils} from "@jiangood/open-admin";
+import {apiUrl, UrlUtils} from "@jiangood/open-admin";
 import {Button, Space, Spin} from "antd";
 import {DownloadOutlined, PauseCircleOutlined, PlayCircleOutlined} from "@ant-design/icons";
 
@@ -19,7 +19,7 @@ export default class extends React.Component {
 
     renderToolbar = ({follow, startFollowing, stopFollowing} = {}) => {
         const {downloadUrl, onDownload, downloadLoading, toolbarExtra, toolbarExtraAlign} = this.props
-        const href = downloadUrl ? UrlUtils.contextPath(downloadUrl) : null
+        const href = downloadUrl ? apiUrl(downloadUrl) : null
         const showFollow = follow !== undefined
         const showDownload = !!(onDownload || href)
         const extraRight = toolbarExtraAlign === 'right'
@@ -56,7 +56,7 @@ export default class extends React.Component {
         let {url, websocket, onClose, toolbar, downloadUrl, onDownload, toolbarExtra, text, loading} = this.props;
         const isStatic = text != null
         if (url && !url.startsWith("ws://") && !url.startsWith("wss://") && !url.startsWith("http://") && !url.startsWith("https://")) {
-            url = UrlUtils.contextPath(url)
+            url = apiUrl(url)
             if (websocket) {
                 url = UrlUtils.getWebsocketBaseUrl() + url
             }

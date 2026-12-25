@@ -1,4 +1,4 @@
-import {UrlUtils} from "@jiangood/open-admin";
+import {apiUrl, UrlUtils} from "@jiangood/open-admin";
 
 /**
  * 通用容器组件的公共工具：WebSocket 地址、状态展示、格式化。
@@ -6,12 +6,12 @@ import {UrlUtils} from "@jiangood/open-admin";
 
 /** 通用容器日志 WebSocket 相对路径（交给 LogView 补全 contextPath 与 ws 协议）。 */
 export function wsContainerLogPath(hostId, containerId) {
-    return `/admin/ws/container-log/${encodeURIComponent(hostId)}/${encodeURIComponent(containerId)}`
+    return `/api/ws/container-log/${encodeURIComponent(hostId)}/${encodeURIComponent(containerId)}`
 }
 
 /** 容器控制台 WebSocket 完整地址。 */
 export function wsContainerExecUrl(hostId, containerId, shell) {
-    const path = UrlUtils.contextPath(`/admin/ws/container-exec/${encodeURIComponent(hostId)}/${encodeURIComponent(containerId)}`)
+    const path = apiUrl(`/api/ws/container-exec/${encodeURIComponent(hostId)}/${encodeURIComponent(containerId)}`)
     const query = shell ? `?shell=${encodeURIComponent(shell)}` : ''
     return UrlUtils.getWebsocketBaseUrl() + path + query
 }

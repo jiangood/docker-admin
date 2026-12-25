@@ -36,7 +36,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @RestController
-@RequestMapping(value = "admin/container")
+@RequestMapping(value = "api/container")
 public class ContainerController {
 
     @Resource

@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @Slf4j
-@RequestMapping("admin/proxy")
+@RequestMapping("api/proxy")
 public class ProxyController {
 
     @Resource

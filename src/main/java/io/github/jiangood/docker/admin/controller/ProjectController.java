@@ -31,7 +31,7 @@ import java.util.List;
  * 项目：从代码仓库构建、产出带版本镜像的构建定义。
  */
 @RestController
-@RequestMapping("admin/project")
+@RequestMapping("api/project")
 public class ProjectController {
     @Resource
     private ProjectService service;

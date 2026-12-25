@@ -22,7 +22,7 @@ import java.util.Map;
 
 @RestController
 @Slf4j
-@RequestMapping("admin/code-source")
+@RequestMapping("api/code-source")
 public class CodeSourceController {
 
     @Resource

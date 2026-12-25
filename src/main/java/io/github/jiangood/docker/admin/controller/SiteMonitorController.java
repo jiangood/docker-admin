@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @Slf4j
-@RequestMapping("admin/site-monitor")
+@RequestMapping("api/site-monitor")
 @RequiredArgsConstructor
 public class SiteMonitorController {
 

@@ -35,7 +35,7 @@ export default class extends React.Component {
 
     save = values => {
         const hide = message.loading('保存中…', 0)
-        HttpClient.post('admin/registry/save', values)
+        HttpClient.post('registry/save', values)
             .then(rs => {
                 message.success(rs.message || '保存成功')
                 this.setState({modalOpen: false})
@@ -44,7 +44,7 @@ export default class extends React.Component {
     }
 
     remove = id => {
-        HttpClient.post('admin/registry/delete?id=' + encodeURIComponent(id))
+        HttpClient.post('registry/delete?id=' + encodeURIComponent(id))
             .then(rs => {
                 message.success(rs.message || '删除成功')
                 this.tableRef.current?.reload()
@@ -54,7 +54,7 @@ export default class extends React.Component {
     // 列表只返回打码密码，明文按需单独请求（后端另有 registry:password 权限）
     viewPassword = row => {
         this.setState({pwdOpen: true, pwdLoading: true, pwdRow: row, pwdValue: ''})
-        HttpClient.get('admin/registry/password?id=' + encodeURIComponent(row.id))
+        HttpClient.get('registry/password?id=' + encodeURIComponent(row.id))
             .then(rs => this.setState({pwdValue: rs.data || '', pwdLoading: false}))
             .catch(() => this.setState({pwdLoading: false}))
     }
@@ -68,7 +68,7 @@ export default class extends React.Component {
     runTest = (row = this.state.testRow) => {
         if (!row) return
         this.setState({testing: true, testResult: null})
-        HttpClient.get('admin/registry/test?id=' + encodeURIComponent(row.id))
+        HttpClient.get('registry/test?id=' + encodeURIComponent(row.id))
             .then(rs => this.setState({testResult: rs.data || null}))
             .catch(() => {
             })
@@ -134,7 +134,7 @@ export default class extends React.Component {
                         <Input prefix={<SearchOutlined/>} placeholder='搜索地址 / 命名空间 / 用户名' allowClear/>
                     </Form.Item>
                 )}
-                request={(params) => HttpClient.get('admin/registry/page', params)}
+                request={(params) => HttpClient.get('registry/page', params)}
                 columns={this.getColumns()}
             />
 

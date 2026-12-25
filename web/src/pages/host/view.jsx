@@ -161,20 +161,20 @@ export default class extends React.Component {
     }
 
     loadHost = id => {
-        HttpClient.get('admin/host/get', {id}, {toastError: false})
+        HttpClient.get('host/get', {id}, {toastError: false})
             .then(rs => this.setState({host: rs.data, hostLoading: false}))
             .catch(() => this.setState({hostLoading: false}))
     }
 
     loadInfo = id => {
-        HttpClient.get('admin/host/info', {id}, {toastError: false})
+        HttpClient.get('host/info', {id}, {toastError: false})
             .then(rs => this.setState({info: rs.data, infoError: null}))
             .catch(e => this.setState({info: null, infoError: e.message || '无法连接主机'}))
     }
 
     loadContainers = id => {
         this.setState({containersLoading: true})
-        return HttpClient.get('admin/container/list', {hostId: id, all: true}, {toastError: false})
+        return HttpClient.get('container/list', {hostId: id, all: true}, {toastError: false})
             .then(rs => {
                 const list = rs.data || []
                 this.setState({containers: list})
@@ -189,7 +189,7 @@ export default class extends React.Component {
 
     loadImages = id => {
         this.setState({imagesLoading: true})
-        HttpClient.get('admin/host/images', {id}, {toastError: false})
+        HttpClient.get('host/images', {id}, {toastError: false})
             .then(rs => this.setState({images: rs.data || []}))
             .catch(() => this.setState({images: []}))
             .finally(() => this.setState({imagesLoading: false}))
@@ -205,7 +205,7 @@ export default class extends React.Component {
         }
         this.usageRequesting = true
         this.setState({usageLoading: true})
-        HttpClient.get('admin/host/usage', {id}, {toastError: false})
+        HttpClient.get('host/usage', {id}, {toastError: false})
             .then(rs => this.setState({
                 usage: rs.data,
                 usageError: null,
@@ -244,7 +244,7 @@ export default class extends React.Component {
      */
     removeImage = image => {
         const id = this.state.id
-        HttpClient.post('admin/host/removeImage', null, {id, image})
+        HttpClient.post('host/removeImage', null, {id, image})
             .then(rs => {
                 message.success(rs.message || '镜像已删除')
                 this.loadImages(id)
@@ -263,7 +263,7 @@ export default class extends React.Component {
         this.setState({pruneLoading: true})
         const hide = message.loading('正在清理悬空镜像，请稍候…', 0)
         try {
-            const rs = await HttpClient.post('admin/host/pruneImages', null, {id})
+            const rs = await HttpClient.post('host/pruneImages', null, {id})
             message.success(rs.message || '悬空镜像已清理')
             this.loadImages(id)
             this.loadInfo(id)
@@ -287,7 +287,7 @@ export default class extends React.Component {
         this.setState({pruneContainersLoading: true})
         const hide = message.loading('正在清理构建临时容器，请稍候…', 0)
         try {
-            const rs = await HttpClient.post('admin/container/pruneBuildLeftovers', null, {hostId: id})
+            const rs = await HttpClient.post('container/pruneBuildLeftovers', null, {hostId: id})
             message.success(rs.message || '构建临时容器已清理')
             this.loadContainers(id)
             this.loadInfo(id)

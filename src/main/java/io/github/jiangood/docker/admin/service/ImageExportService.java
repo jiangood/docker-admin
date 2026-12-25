@@ -31,7 +31,7 @@ import java.util.List;
  * 落到临时目录，供前端下载后 {@code docker load} 导入。
  * <p>
  * 整个过程是后台任务：慢的阶段（拉取、打包）不占用 HTTP 请求，进度写入
- * {@code /data/logs/{logId}.log}，前端通过 {@code /admin/ws/task-log/{logId}} 实时查看。
+ * {@code /data/logs/{logId}.log}，前端通过 {@code /api/ws/task-log/{logId}} 实时查看。
  * 临时 tar 在下载完成后删除，超时未下载的在后续导出时被清扫。
  * <p>
  * 导出拉进来的本机镜像<b>保留不删</b>：同一个 tag 再导出可直接复用，也给应用部署留了现成的镜像。

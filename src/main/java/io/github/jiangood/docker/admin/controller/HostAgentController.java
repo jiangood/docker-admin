@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 部署/删除属于基础设施变更，要求 {@code host:save}；查看状态与主机详情一致用 {@code host:list}。
  */
 @RestController
-@RequestMapping("admin/host/agent")
+@RequestMapping("api/host/agent")
 public class HostAgentController {
 
     @Resource

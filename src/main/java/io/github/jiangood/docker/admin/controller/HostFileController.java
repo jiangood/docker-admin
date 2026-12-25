@@ -27,7 +27,7 @@ import java.io.OutputStream;
  * {@link io.github.jiangood.docker.admin.util.HostRootPolicy} 拦截。
  */
 @RestController
-@RequestMapping("admin/host/file")
+@RequestMapping("api/host/file")
 public class HostFileController {
 
     @Resource

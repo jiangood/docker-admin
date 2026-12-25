@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
 
 /**
  * 主机 Docker CLI WebSocket 握手鉴权：
- * {@code /admin/ws/host-cli/{hostId}?session=<tabToken>}。
+ * {@code /api/ws/host-cli/{hostId}?session=<tabToken>}。
  * <p>
  * 该终端等价于宿主机 root（辅助容器挂载了 docker.sock），需要 {@code host:cli} 权限。
  * <p>
