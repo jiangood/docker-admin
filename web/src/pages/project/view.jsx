@@ -1,12 +1,13 @@
 import {
-  Button, Card, Checkbox, Descriptions, Divider, Form, Input,
-  message, Modal, Popconfirm, Segmented, Select, Space, Spin, Switch, Table, Tabs, Tag, Tooltip, Typography
+  Button, Card, Descriptions, Divider, Form, Input,
+  message, Modal, Popconfirm, Segmented, Select, Spin, Switch, Table, Tabs, Tag, Tooltip, Typography
 } from 'antd';
 import React from 'react';
 import {
   CheckCircleFilled,
   ClockCircleOutlined,
   CloseCircleFilled,
+  EditOutlined,
   Loading3QuartersOutlined,
   MinusCircleTwoTone
 } from "@ant-design/icons";
@@ -131,6 +132,8 @@ export default class extends React.Component {
     latestOnlyLoading: false,
     // 分支推送构建的分支输入框（null 表示跟随 project.webhookBranches）
     webhookBranchesText: null,
+    // 修改构建分支弹窗
+    branchModalOpen: false,
     // 代码源选项（含类型），用于判断当前项目能否使用 GitLab 自动配置；null 表示尚未加载
     codeSources: null
   }
@@ -363,6 +366,14 @@ export default class extends React.Component {
     return project?.webhookBranches || 'master,main'
   }
 
+  openBranchModal = () => {
+    const {project} = this.state
+    this.setState({
+      webhookBranchesText: project?.webhookBranches || 'master,main',
+      branchModalOpen: true
+    })
+  }
+
   saveBranches = () => {
     const id = this.state.project.id
     const branches = (this.branchText() || '').trim()
@@ -370,7 +381,7 @@ export default class extends React.Component {
     HttpClient.get('project/setWebhookBranches', {id, branches})
       .then(rs => {
         message.success(rs.message || '构建分支已保存')
-        this.setState({webhookBranchesText: null})
+        this.setState({webhookBranchesText: null, branchModalOpen: false})
         this.loadProject()
       })
       .finally(() => this.setState({webhookBranchLoading: false}))
@@ -629,7 +640,7 @@ export default class extends React.Component {
       },
       {
         key: 'version',
-        label: '构建版本',
+        label: '版本',
         children: <Table
           size='small'
           rowKey='id'
@@ -697,7 +708,7 @@ export default class extends React.Component {
   renderSettings = () => {
     const {
       project, codeSources, webhookAutoLoading, webhookBranchLoading,
-      notifyEmailLoading, latestOnlyLoading
+      notifyEmailLoading, latestOnlyLoading, branchModalOpen
     } = this.state
     const canSave = PermUtils.hasPermission('project:save')
     const canWebhook = PermUtils.hasPermission('project:webhook')
@@ -799,33 +810,23 @@ export default class extends React.Component {
             推送指定分支时自动构建，版本为「分支名-时间-提交 id」并更新 latest
           </Typography.Text>
         </div>
-        <Checkbox
+        <Switch
           checked={branchEnabled}
           disabled={!canWebhook || webhookBranchLoading}
-          onChange={e => this.toggleBranchBuild(e.target.checked)}
-        >开启</Checkbox>
+          onChange={checked => this.toggleBranchBuild(checked)}
+        />
       </div>
       {branchEnabled && (
-        <div style={{marginTop: 12}}>
-          <Space.Compact style={{maxWidth: 480, width: '100%'}}>
-            <Input
-              value={this.branchText()}
-              disabled={!canWebhook}
-              placeholder='默认 master,main'
-              onChange={e => this.setState({webhookBranchesText: e.target.value})}
-              onPressEnter={this.saveBranches}
-            />
-            <Button
-              onClick={this.saveBranches}
-              loading={webhookBranchLoading}
-              disabled={!canWebhook}
-            >保存</Button>
-          </Space.Compact>
-          <div style={{marginTop: 4}}>
-            <Typography.Text type='secondary' style={{fontSize: 12}}>
-              多个分支用英文逗号分隔，留空默认 master,main
-            </Typography.Text>
-          </div>
+        <div style={{marginTop: 8, display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap'}}>
+          <Typography.Text type='secondary'>自动构建分支：</Typography.Text>
+          <Typography.Text>{project.webhookBranches || 'master,main'}</Typography.Text>
+          <Button
+            size='small'
+            type='link'
+            icon={<EditOutlined/>}
+            disabled={!canWebhook}
+            onClick={this.openBranchModal}
+          >修改</Button>
         </div>
       )}
       {project.latestOnly && (
@@ -875,6 +876,30 @@ export default class extends React.Component {
           <Typography.Text type='secondary'>没有 Webhook 管理权限，仅可查看</Typography.Text>
         </div>
       )}
+
+      <Modal
+        title='修改自动构建分支'
+        open={branchModalOpen}
+        okText='保存'
+        cancelText='取消'
+        confirmLoading={webhookBranchLoading}
+        onOk={this.saveBranches}
+        onCancel={() => this.setState({branchModalOpen: false, webhookBranchesText: null})}
+      >
+        <div style={{marginBottom: 8}}>
+          <Typography.Text type='secondary'>
+            多个分支用英文逗号分隔，留空默认 master,main
+          </Typography.Text>
+        </div>
+        <Input
+          value={this.branchText()}
+          autoFocus
+          disabled={!canWebhook}
+          placeholder='默认 master,main'
+          onChange={e => this.setState({webhookBranchesText: e.target.value})}
+          onPressEnter={this.saveBranches}
+        />
+      </Modal>
     </div>
   }
 }
