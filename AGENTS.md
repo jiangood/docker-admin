@@ -4,7 +4,7 @@ Multi-host container management platform with CI/CD. UI is Chinese.
 
 ## Stack
 
-- **Backend:** Spring Boot 4.1.0 + Java 21, Maven → `target/app.jar`（`<finalName>app</finalName>`）
+- **Backend:** Spring Boot 4.1.4 + Java 21, Maven → `target/app.jar`（`<finalName>app</finalName>`）
 - **Frontend:** Vite 8 + React 19 + Ant Design 6 + TypeScript 7
 - **Base framework:** `io.github.jiangood:open-admin` 3.5.3（后端 Maven）/ `@jiangood/open-admin` 3.5.3（前端 npm），提供 CRUD、鉴权、菜单
 - **Docker SDK:** docker-java 3.7.1（TCP 传输 httpclient5）
