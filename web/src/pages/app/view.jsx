@@ -11,6 +11,7 @@ import {
     Input,
     message,
     Modal,
+    Popover,
     Row,
     Space,
     Spin,
@@ -386,10 +387,21 @@ export default class extends React.Component {
                     </Item>
 
                     <Item label='访问地址'>
-                        {accessUrls.length === 0 ? '-' : <Space orientation='vertical' size={0}>
-                            {accessUrls.map(url => (
+                        {accessUrls.length === 0 ? '-' : <Space orientation='vertical' size={2}>
+                            {accessUrls.slice(0, 1).map(url => (
                                 <a key={url} href={url} target='_blank' rel='noreferrer'>{url}</a>
                             ))}
+                            {accessUrls.length > 1 && (
+                                <Popover trigger='click' placement='bottomLeft' title={`全部访问地址（${accessUrls.length} 个）`}
+                                         content={<Space orientation='vertical' size={2}
+                                                         style={{maxHeight: 320, overflowY: 'auto'}}>
+                                             {accessUrls.map(url => (
+                                                 <a key={url} href={url} target='_blank' rel='noreferrer'>{url}</a>
+                                             ))}
+                                         </Space>}>
+                                    <Typography.Link>展开全部（共 {accessUrls.length} 个）</Typography.Link>
+                                </Popover>
+                            )}
                         </Space>}
                     </Item>
 
