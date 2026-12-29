@@ -453,7 +453,7 @@ export default class extends React.Component {
 
 ### 页面生命周期
 
-多 Tab 布局中所有页面保持 mounted（仅 `display` 切换），页面组件可实现 `onShow()` 在首次加载或 Tab 切回时自动刷新数据。完整规则与代码示例见[页面生命周期](../../../docs/open-admin/api.md#页面生命周期)。
+多 Tab 布局中所有页面保持 mounted（仅 `display` 切换），页面组件可使用 `useDidShow(callback)` / `useDidHide(callback)`（class 组件实现 `onShow()`）在首次加载或 Tab 切回时自动刷新数据。完整规则与代码示例见[页面生命周期](../../../docs/open-admin/api.md#页面生命周期)。
 
 ### 字段组件选用指南
 

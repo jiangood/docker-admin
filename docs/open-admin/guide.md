@@ -76,7 +76,7 @@ web/
 - **ID 生成** — 默认 UUIDv7（时间排序，MySQL 友好）
 - **文件存储** — 支持 `local` / `s3`（AWS SDK v2，兼容 RustFS / OSS / COS），通过 `FileOperator` 接口抽象
 - **操作日志** — `@Log` 注解 + AOP 切面，异步记录；`@Log.detail` 或 `OperationLogContext` 记录人类可读详情（如「删除用户：张三」），不要把密码/令牌写进详情
-- **页面生命周期** — 多 Tab 下页面保持 mounted，通过 `PageFrame` 的 `show` prop + ref 机制自动调用组件 `onShow()` 方法（首次打开 / Tab 切回时触发）
+- **页面生命周期** — 多 Tab 下页面保持 mounted，函数组件使用 `useDidShow(callback)` / `useDidHide(callback)`（class 组件支持 `onShow()`），在首次打开 / Tab 切回时触发
 
 ## 技术栈
 

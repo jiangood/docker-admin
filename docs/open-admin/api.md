@@ -490,7 +490,21 @@ import { PermActions } from '@jiangood/open-admin';
 
 ### 页面生命周期
 
-多 Tab 布局中，所有页面保持 mounted（仅 `display` 切换）。框架提供 `onShow()` 生命周期方法，在页面首次加载或从其他 Tab 切回时自动调用。
+多 Tab 布局中，所有页面保持 mounted（仅 `display` 切换）。框架提供 `useDidShow(callback)` / `useDidHide(callback)` Hook（class 组件仍支持 `onShow()` 方法）：`useDidShow` 在页面首次加载或从其他 Tab 切回时调用，`useDidHide` 在切离当前 Tab 时调用（关闭 Tab 导致组件卸载时不会触发，清理逻辑请放在 `useEffect` 的 cleanup 中）。
+
+```jsx
+import {useRef} from 'react';
+import {ProTable, useDidShow, useDidHide} from '@jiangood/open-admin';
+
+export default function ProductPage() {
+  const tableRef = useRef(null)
+  useDidShow(() => tableRef.current?.reload())
+  useDidHide(() => console.debug('页面隐藏'))
+  return <ProTable actionRef={tableRef} ... />
+}
+```
+
+class 组件写法：
 
 ```jsx
 export default class extends React.Component {
@@ -506,14 +520,14 @@ export default class extends React.Component {
 }
 ```
 
-| 触发场景 | onShow 是否调用 |
-|---------|:--------------:|
+| 触发场景 | 是否调用 |
+|---------|:--------:|
 | 首次打开 Tab | ✅ |
 | 切换到其他 Tab 再切回来 | ✅ |
 | 右键「刷新」Tab | ✅（组件重建后立即调用） |
 | Tab 始终激活（无切换） | ❌ |
 
-> 注：仅 class 组件支持，方法名固定为 `onShow`。
+> 注：函数组件使用 `useDidShow(callback)` / `useDidHide(callback)`；class 组件实现 `onShow()` 方法，方法名固定为 `onShow`。
 
 ### 下载弹框
 

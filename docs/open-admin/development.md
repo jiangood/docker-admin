@@ -179,7 +179,7 @@ public void deleteById(String id) {
 - 跨组件通信使用 `EventBus`（`emit` / `on` / `once` / `off`），不要使用 `document.dispatchEvent`
 - 表单弹框优先用 `FormModal`（ref 调用 `open(values)`），避免静态 `Modal.confirm()` 表单场景；对话框用 `<Modal open={...}>` 控制，避免 `Modal.info()` / `Modal.confirm()` 等静态方法
 - **Modal 内表单回填**：受控 `<Modal open={...}>` 首次打开时内容可能尚未挂载，在打开回调里用 `setFieldsValue` 会因 `ref.current` 为空而静默失败（表现为必填项为空、编辑不生效）。应给 `Modal` 加 `destroyOnHidden`，并用 `Form` 的 `initialValues` 传入当前数据，每次打开重建表单即可正确回填；不要用 `forceRender` 提前挂载来绕开
-- 页面生命周期：页面组件实现 `onShow()` 方法，在首次加载或 Tab 切换激活时自动调用，详见[页面生命周期](api.md#页面生命周期)
+- 页面生命周期：函数组件使用 `useDidShow(callback)` / `useDidHide(callback)`，class 组件实现 `onShow()` 方法，在首次加载或 Tab 切换激活时自动调用，详见[页面生命周期](api.md#页面生命周期)
 
 ### 构建产物与缓存
 
