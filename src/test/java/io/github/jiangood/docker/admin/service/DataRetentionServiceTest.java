@@ -1,7 +1,6 @@
 package io.github.jiangood.docker.admin.service;
 
 import io.github.jiangood.docker.admin.config.DockerSettings;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;

@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 容器交互式控制台 WebSocket：
- * {@code /admin/ws/container-exec/{hostId}/{containerId}?shell=/bin/bash}。
+ * {@code /api/ws/container-exec/{hostId}/{containerId}?shell=/bin/bash}。
  * <p>
  * 前端 xterm 发送 JSON 文本消息：
  * <ul>

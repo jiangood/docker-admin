@@ -9,7 +9,7 @@
 | Entity | 大驼峰单数，继承 `BaseEntity`，`@Table(name = "t_xxx")` |
 | Repository | 继承 `BaseRepository<T, String>`，简单条件用派生查询，复杂用 `Spec` |
 | Service | 继承 `BaseService<T>`，业务依赖用 `@RequiredArgsConstructor` 构造器注入，VO 不暴露 Entity |
-| Controller | `admin/` 前缀 + kebab-case（资源名单数），`@HasPermission` 控制权限，统一返回 `AjaxResult` |
+| Controller | `api/` 前缀 + kebab-case（资源名单数），`@HasPermission` 控制权限，统一返回 `AjaxResult` |
 | DTO | `XxxCreateReq` / `XxxUpdateReq` / `XxxPageQuery` / `XxxVO` |
 
 ## 代码注释
@@ -24,11 +24,11 @@
 
 | 操作 | HTTP | URL | 方法 |
 |------|------|-----|------|
-| 分页查询 | GET | `admin/xxx/page` | `page(Pageable)` |
-| 详情 | GET | `admin/xxx/info/{id}` | `info(@PathVariable id)` |
-| 创建 | POST | `admin/xxx/create` | `create(@RequestBody dto)` |
-| 更新 | POST | `admin/xxx/update` | `update(@RequestBody dto)` |
-| 删除 | POST | `admin/xxx/delete` | `delete(@Valid @RequestBody IdReq req)` |
+| 分页查询 | GET | `api/xxx/page` | `page(Pageable)` |
+| 详情 | GET | `api/xxx/info/{id}` | `info(@PathVariable id)` |
+| 创建 | POST | `api/xxx/create` | `create(@RequestBody dto)` |
+| 更新 | POST | `api/xxx/update` | `update(@RequestBody dto)` |
+| 删除 | POST | `api/xxx/delete` | `delete(@Valid @RequestBody IdReq req)` |
 
 > **完整更新语义**：`update` 表示提交全部可编辑字段。请求体使用专用的 `XxxUpdateReq`，只包含允许更新的字段；Service 中显式加载数据库记录并逐字段赋值，不要用 `BeanUtil.copyProperties` 直接覆盖实体，也不要按字符串字段名反射写入。密码、权限集合、关联对象、审计字段等敏感或只读字段不得放进 UpdateDTO。启用/停用、重置密码、授权等单字段动作使用独立接口和独立权限码。
 
@@ -117,27 +117,27 @@ private String content;        // 富文本 HTML，自动提取其中引用的�
 调用 `SysFileService.confirmTempFiles(entity)` / `discardTempFiles(entity)`，joinTable 自动取实体 `@Table(name)`，joinId 自动取 `entity.getId()`，单值/富文本由 `@FileField(html=true)` 自动区分，业务方无需指定表名与字段：
 
 ```java
-// 新增 —— 确认临时文件与保存放同一事务（@Transactional 方法内），冲突时文章一并回滚
+// 新增 —— 确认临时文件与保存放同一事务（@Transactional 方法内），冲突时业务记录一并回滚
 @Transactional
-public Article save(Article input) {
-    Article result = articleRepository.save(input);
+public Notice save(Notice input) {
+    Notice result = noticeRepository.save(input);
     sysFileService.confirmTempFiles(result);
     return result;
 }
 
 // 更新 —— 先丢弃旧引用，再显式赋值并确认新引用（整个流程在同一 @Transactional 方法内）
 @Transactional
-public Article update(Article input) {
-    Article old = articleRepository.findById(input.getId()).orElse(null);
-    Assert.notNull(old, "文章不存在");
+public Notice update(Notice input) {
+    Notice old = noticeRepository.findById(input.getId()).orElse(null);
+    Assert.notNull(old, "记录不存在");
 
     sysFileService.discardTempFiles(old);
     old.setTitle(input.getTitle());
     old.setContent(input.getContent());
     // 其余可编辑字段逐项显式赋值
-    articleRepository.flush();
+    noticeRepository.flush();
     sysFileService.confirmTempFiles(old);
-    return articleRepository.findById(input.getId()).orElse(null);
+    return noticeRepository.findById(input.getId()).orElse(null);
 }
 ```
 
@@ -145,7 +145,7 @@ public Article update(Article input) {
 
 **注意**：`discardTempFiles` 必须放在修改 `old` 字段**之前**。因为 `old` 是 JPA 托管实体，显式 setter 或 `save` 会直接改写它，保存后再取 `old` 的字段得到的已是新值，导致丢弃/确认落空（文件停留在"临时"）。更新流程统一采用"先丢弃旧值 → 显式赋值并 flush → 确认新值"的顺序；内容中未变更的文件会先 discardTempFiles 再 confirmTempFiles，最终仍为使用中。
 
-确认/丢弃临时文件方法均为 `@Transactional`（`REQUIRED`，加入调用方事务）。完整示例见框架 `ArticleService`（save/update/deleteById 三个方法）。旧方法名 `claim` / `unclaim` 已标记 `@Deprecated`，仍可用但建议迁移到新名。
+确认/丢弃临时文件方法均为 `@Transactional`（`REQUIRED`，加入调用方事务）。旧方法名 `claim` / `unclaim` 已标记 `@Deprecated`，仍可用但建议迁移到新名。
 
 **单记录独占规则**：一个文件只能被一条业务记录确认使用。`confirmTempFiles` 时若目标文件已被其他业务记录引用（`joinTable/joinId` 指向不同记录），会抛出 `BusinessException`（"文件已被其他业务记录引用，不允许多个业务共享同一文件"），操作整体回滚；`discardTempFiles` 仅丢弃未被确认或归本记录所有的文件，不会触碰其他记录的文件。因此同一图片/文件不应复制到多条业务记录（含富文本 HTML 引用），需在各自记录中重新上传。
 
@@ -157,11 +157,11 @@ public Article update(Article input) {
 // 删除 —— 先丢弃，再删除，整个流程在同一个 @Transactional 方法内
 @Transactional
 public void deleteById(String id) {
-    Article article = articleRepository.findById(id).orElse(null);
-    if (article == null) {
+    Notice notice = noticeRepository.findById(id).orElse(null);
+    if (notice == null) {
         return;
     }
-    sysFileService.discardTempFiles(article);
+    sysFileService.discardTempFiles(notice);
     super.deleteById(id);
 }
 ```
@@ -186,6 +186,7 @@ public void deleteById(String id) {
 - `openAdmin()` 默认把 `react`、`antd` 拆成独立 chunk（Rolldown `codeSplitting`），业务代码改动只让入口和对应页面 chunk 换哈希，稳定依赖继续命中浏览器缓存；项目自行配置了 `codeSplitting` / `manualChunks` 时不覆盖
 - 不要把 `@ant-design/icons` 并入 antd chunk：`NamedIcon` 通过 `import.meta.glob` 按需加载全部图标，合并会让首屏多加载约 1MB；也不要按 `/node_modules/` 兜底拆 vendor，避免把页面级依赖提前到首屏
 - 如需自行控制分块：`openAdmin({ chunkSplit: false })`
+- 页面默认按需加载（`React.lazy`）；内嵌本地资源的桌面端 / 移动端客户端可关闭按需加载，把页面静态打进主包，避免切换页面时的分块请求与 `Suspense` 等待：`openAdmin({ lazy: false })`
 - 构建产物文件名带内容哈希，`/assets/**` 已配置 `max-age=365d, immutable`；发版后可用 `curl -I` 确认反向代理没有覆盖缓存头
 - 部署后旧标签页懒加载已删除的 chunk 会触发 `vite:preloadError`，插件在构建时注入自动刷新脚本（10 秒内只刷新一次）
 
@@ -197,7 +198,7 @@ public void deleteById(String id) {
 |------|---------|-------------|---------------------|
 | `pages/` | `/` | ✅ 是 | ✅ 是 |
 
-目录只提供默认值，页面可通过 `pageMeta` 显式覆盖。免登录无后台布局的页面（如公开文章页）应声明 `requiresAuth: false` 且 `layout: 'blank'`；需登录但不使用后台布局的页面（如强制改密页）应声明 `requiresAuth: true` 且 `layout: 'blank'`：
+目录只提供默认值，页面可通过 `pageMeta` 显式覆盖。免登录无后台布局的页面（如自定义公开页）应声明 `requiresAuth: false` 且 `layout: 'blank'`；需登录但不使用后台布局的页面（如强制改密页）应声明 `requiresAuth: true` 且 `layout: 'blank'`：
 
 ```jsx
 export const pageMeta = {

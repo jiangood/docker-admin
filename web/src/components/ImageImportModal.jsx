@@ -38,7 +38,7 @@ export default class ImageImportModal extends React.Component {
         this.stopPoll()
         this.notified = false
         this.setState({open: true, starting: false, file: null, logId: null, task: null})
-        HttpClient.get('admin/registry/options').then(rs => {
+        HttpClient.get('registry/options').then(rs => {
             this.setState({registryOptions: rs.data || []})
         }).catch(() => {
         })
@@ -63,7 +63,7 @@ export default class ImageImportModal extends React.Component {
             const form = new FormData()
             form.append('file', file)
             this.setState({starting: true})
-            HttpClient.post('admin/image/import/start', form, {
+            HttpClient.post('image/import/start', form, {
                 registryId: values.registryId,
                 imageName: values.imageName,
                 tag: values.tag,
@@ -80,7 +80,7 @@ export default class ImageImportModal extends React.Component {
 
     poll = logId => {
         this.stopPoll()
-        HttpClient.get('admin/image/import/status', {logId}, {toastError: false}).then(rs => {
+        HttpClient.get('image/import/status', {logId}, {toastError: false}).then(rs => {
             const task = rs.data
             if (!task) {
                 this.startPoll(logId)
@@ -198,7 +198,7 @@ export default class ImageImportModal extends React.Component {
                     ? <Alert type='error' showIcon message='导入失败' description={task.message}/>
                     : <Alert type='info' showIcon message='正在载入归档并推送到注册中心，进度见下方日志'/>}
             <LogView key={logId}
-                     url={'/admin/ws/task-log/' + logId}
+                     url={'/api/ws/task-log/' + logId}
                      websocket={true}
                      height={420}
                      onClose={this.onLogClose}/>

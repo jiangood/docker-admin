@@ -1,16 +1,17 @@
 import {
-  Button, Card, Checkbox, Col, Descriptions, Form, Input,
-  message, Modal, Popconfirm, Row, Segmented, Select, Space, Spin, Switch, Table, Tabs, Tag, Tooltip, Typography
+  Button, Card, Descriptions, Divider, Form, Input,
+  message, Modal, Popconfirm, Segmented, Select, Space, Spin, Switch, Table, Tabs, Tag, Tooltip, Typography
 } from 'antd';
 import React from 'react';
 import {
   CheckCircleFilled,
   ClockCircleOutlined,
   CloseCircleFilled,
+  EditOutlined,
   Loading3QuartersOutlined,
   MinusCircleTwoTone
 } from "@ant-design/icons";
-import {DateUtils, getToken, HttpClient, Page, PageUtils, PermUtils, ProTable, UrlUtils, ViewText} from "@jiangood/open-admin";
+import {apiUrl, DateUtils, getToken, HttpClient, Page, PageUtils, PermUtils, ProTable, ViewText} from "@jiangood/open-admin";
 import {dockerfileInContext} from "../../buildPath";
 import LogView from "../../components/LogView";
 import LinkButton from "../../components/LinkButton";
@@ -131,6 +132,8 @@ export default class extends React.Component {
     latestOnlyLoading: false,
     // 分支推送构建的分支输入框（null 表示跟随 project.webhookBranches）
     webhookBranchesText: null,
+    // 修改构建分支弹窗
+    branchModalOpen: false,
     // 代码源选项（含类型），用于判断当前项目能否使用 GitLab 自动配置；null 表示尚未加载
     codeSources: null
   }
@@ -149,10 +152,10 @@ export default class extends React.Component {
     this.loadVersions()
     this.loadApps()
     if (PermUtils.hasPermission('registry:view')) {
-      HttpClient.get('admin/registry/options').then(rs => this.setState({registryOptions: rs.data || []}))
+      HttpClient.get('registry/options').then(rs => this.setState({registryOptions: rs.data || []}))
     }
     // 代码源类型决定是否展示「GitLab 自动配置」（该接口仅要求登录）
-    HttpClient.get('admin/code-source/options')
+    HttpClient.get('code-source/options')
       .then(rs => this.setState({codeSources: rs.data || []}))
       .catch(() => this.setState({codeSources: []}))
 
@@ -169,15 +172,15 @@ export default class extends React.Component {
   }
 
   loadProject = () => {
-    HttpClient.get('admin/project/get', {id: this.id}).then(rs => this.setState({project: rs.data}))
+    HttpClient.get('project/get', {id: this.id}).then(rs => this.setState({project: rs.data}))
   }
 
   loadVersions = () => {
-    HttpClient.get('admin/project/versionList', {projectId: this.id}).then(rs => this.setState({versions: rs.data || []}))
+    HttpClient.get('project/versionList', {projectId: this.id}).then(rs => this.setState({versions: rs.data || []}))
   }
 
   loadApps = () => {
-    HttpClient.get('admin/project/apps', {projectId: this.id}).then(rs => this.setState({apps: rs.data || []}))
+    HttpClient.get('project/apps', {projectId: this.id}).then(rs => this.setState({apps: rs.data || []}))
   }
 
   reload = () => {
@@ -197,14 +200,14 @@ export default class extends React.Component {
       params.refType = 'TAG'
       params.tag = row.tag
     }
-    HttpClient.get("admin/project/build", params).then(rs => {
+    HttpClient.get("project/build", params).then(rs => {
       message.success(rs.message || '构建已开始')
       this.reload()
     })
   }
 
   stop = row => {
-    HttpClient.get("admin/project/stopBuild", row).then(rs => {
+    HttpClient.get("project/stopBuild", row).then(rs => {
       message.success(rs.message || '已请求停止构建')
       this.reload()
     })
@@ -230,21 +233,21 @@ export default class extends React.Component {
 
   triggerPipeline = () => {
     // 远程 tag 列表已按版本倒序、分支列表已按常见主分支优先排序，故取第一项作为默认值
-    HttpClient.get('admin/project/tags', {projectId: this.id}).then(rs => {
+    HttpClient.get('project/tags', {projectId: this.id}).then(rs => {
       const options = rs.data || []
       this.setState({tagOptions: options})
       this.selectDefault('tag', options)
     })
-    HttpClient.get('admin/project/branches', {projectId: this.id}).then(rs => {
+    HttpClient.get('project/branches', {projectId: this.id}).then(rs => {
       const options = rs.data || []
       this.setState({branchOptions: options})
       this.selectDefault('branch', options)
     })
     // 构建主机列表：所有主机都可选；默认选中系统参数里的默认构建主机（未配置则不选，后端回退默认 runner）
-    HttpClient.get('admin/host/options').then(rs => {
+    HttpClient.get('host/options').then(rs => {
       this.setState({buildHostOptions: rs.data || []})
     })
-    HttpClient.get('admin/host/default').then(rs => {
+    HttpClient.get('host/default').then(rs => {
       this.selectValue('buildHostId', rs.data)
     })
     this.setState({showTrigger: true, refType: 'BRANCH'})
@@ -263,7 +266,7 @@ export default class extends React.Component {
 
   submitTrigger = (values) => {
     const params = {...values, refType: this.state.refType}
-    HttpClient.get("admin/project/build", params).then(rs => {
+    HttpClient.get("project/build", params).then(rs => {
       message.success(rs.message || '构建已开始')
       this.setState({showTrigger: false})
       this.reload()
@@ -279,14 +282,14 @@ export default class extends React.Component {
   }
 
   cleanError = () => {
-    HttpClient.get("admin/project/cleanErrorLog", {id: this.state.project.id}).then(rs => {
+    HttpClient.get("project/cleanErrorLog", {id: this.state.project.id}).then(rs => {
       message.success(rs.message || '已清理失败记录')
       this.actionRef.current.reload()
     })
   }
 
   resetWebhook = () => {
-    HttpClient.get("admin/project/resetWebhook", {id: this.state.project.id}).then(rs => {
+    HttpClient.get("project/resetWebhook", {id: this.state.project.id}).then(rs => {
       message.success(rs.message || 'Webhook 地址已重置')
       this.loadProject()
     })
@@ -299,8 +302,8 @@ export default class extends React.Component {
     }
     this.setState({webhookAutoLoading: true})
     const request = checked
-      ? HttpClient.get('admin/project/enableWebhook', {id, hookUrl: this.webhookUrl()})
-      : HttpClient.get('admin/project/disableWebhook', {id})
+      ? HttpClient.get('project/enableWebhook', {id, hookUrl: this.webhookUrl()})
+      : HttpClient.get('project/disableWebhook', {id})
     request.then(rs => {
       message.success(rs.message || (checked ? 'Webhook 已开启' : 'Webhook 已关闭'))
       this.loadProject()
@@ -310,7 +313,7 @@ export default class extends React.Component {
 
   toggleBranchBuild = (checked) => {
     this.setState({webhookBranchLoading: true})
-    HttpClient.get('admin/project/setWebhookBranch', {id: this.state.project.id, enabled: checked})
+    HttpClient.get('project/setWebhookBranch', {id: this.state.project.id, enabled: checked})
       .then(rs => {
         message.success(rs.message || (checked ? '已开启分支构建' : '已关闭分支构建'))
         // 开关状态变了，丢弃未保存的输入，避免显示的配置与实际生效的不一致
@@ -322,7 +325,7 @@ export default class extends React.Component {
 
   toggleNotifyEmail = (checked) => {
     this.setState({notifyEmailLoading: true})
-    HttpClient.get('admin/project/setNotifyEmail', {id: this.state.project.id, enabled: checked})
+    HttpClient.get('project/setNotifyEmail', {id: this.state.project.id, enabled: checked})
       .then(rs => {
         message.success(rs.message || (checked ? '已开启构建邮件通知' : '已关闭构建邮件通知'))
         this.loadProject()
@@ -335,8 +338,8 @@ export default class extends React.Component {
     if (checked) {
       Modal.confirm({
         title: '开启「仅构建 latest」？',
-        content: '开启后每次构建只打并推送 latest，不再保留版本号标签，无法按版本回滚或固定部署；'
-          + '已固定版本号的应用不会自动更新，下次构建成功后会切到 latest。',
+        content: '开启后每次构建只推送 latest，不再保留版本号标签，无法按版本回滚或固定部署；'
+          + '已固定版本号的应用会在下次构建成功后切到 latest。',
         okText: '开启',
         cancelText: '取消',
         onOk: () => this.saveLatestOnly(true)
@@ -348,7 +351,7 @@ export default class extends React.Component {
 
   saveLatestOnly = (checked) => {
     this.setState({latestOnlyLoading: true})
-    HttpClient.get('admin/project/setLatestOnly', {id: this.state.project.id, enabled: checked})
+    HttpClient.get('project/setLatestOnly', {id: this.state.project.id, enabled: checked})
       .then(rs => {
         message.success(rs.message || (checked ? '已开启仅构建 latest' : '已关闭仅构建 latest'))
         this.loadProject()
@@ -363,14 +366,22 @@ export default class extends React.Component {
     return project?.webhookBranches || 'master,main'
   }
 
+  openBranchModal = () => {
+    const {project} = this.state
+    this.setState({
+      webhookBranchesText: project?.webhookBranches || 'master,main',
+      branchModalOpen: true
+    })
+  }
+
   saveBranches = () => {
     const id = this.state.project.id
     const branches = (this.branchText() || '').trim()
     this.setState({webhookBranchLoading: true})
-    HttpClient.get('admin/project/setWebhookBranches', {id, branches})
+    HttpClient.get('project/setWebhookBranches', {id, branches})
       .then(rs => {
         message.success(rs.message || '构建分支已保存')
-        this.setState({webhookBranchesText: null})
+        this.setState({webhookBranchesText: null, branchModalOpen: false})
         this.loadProject()
       })
       .finally(() => this.setState({webhookBranchLoading: false}))
@@ -379,7 +390,7 @@ export default class extends React.Component {
   webhookUrl = () => {
     const token = this.state.project?.webhookToken
     if (!token) return ''
-    return window.location.origin + UrlUtils.contextPath('/admin/public/webhook/' + token)
+    return window.location.origin + apiUrl('/api/public/webhook/' + token)
   }
 
   columns = [
@@ -590,7 +601,7 @@ export default class extends React.Component {
              footer={null}
              onCancel={this.closeLog}>
         {logRow
-          ? <LogView url={'/admin/ws/task-log/' + logRow.id} websocket={true}/>
+          ? <LogView url={'/api/ws/task-log/' + logRow.id} websocket={true}/>
           : null}
       </Modal>
 
@@ -598,7 +609,7 @@ export default class extends React.Component {
   }
 
   renderTabs = () => {
-    const {project, versions, apps, notifyEmailLoading, latestOnlyLoading} = this.state;
+    const {project, versions, apps} = this.state;
 
     const items = [
       {
@@ -608,28 +619,11 @@ export default class extends React.Component {
           <ProTable
             actionRef={this.actionRef}
             toolBarRightRender={() => (
-              <Space>
-                <Space size={4}>
-                  <span>邮件通知</span>
-                  <Switch
-                    size='small'
-                    checked={!!project.notifyEmail}
-                    loading={notifyEmailLoading}
-                    disabled={!PermUtils.hasPermission('project:save') || (!project.notifyEmail && !project.createUserEmail)}
-                    onChange={this.toggleNotifyEmail}
-                  />
-                  {project.notifyEmail && project.createUserEmail && (
-                    <Typography.Text type='secondary' style={{fontSize: 12}}>
-                      发送至 {project.createUserEmail}
-                    </Typography.Text>
-                  )}
-                </Space>
-                <Button onClick={this.cleanError}>清理失败记录</Button>
-              </Space>
+              <Button onClick={this.cleanError}>清理失败记录</Button>
             )}
             request={(params) => {
               params.projectId = project.id
-              return HttpClient.get("admin/buildLog/list", params).then(rs => {
+              return HttpClient.get("buildLog/list", params).then(rs => {
                 // 第一页的内容才是项目最新记录，用于决定「重试」按钮归属（翻页时沿用已有值）
                 if (!params.page || params.page === 1) {
                   const content = rs.data?.content || []
@@ -646,58 +640,39 @@ export default class extends React.Component {
       },
       {
         key: 'version',
-        label: '构建版本',
-        children: <div>
-          <div style={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 12}}>
-            <Typography.Text type='secondary' style={{fontSize: 12}}>
-              {project.latestOnly
-                ? '仅构建 latest：每次构建只更新 latest 标签，版本号不会保留为镜像标签'
-                : '构建时同时产出 latest 与版本号标签（版本号 = 分支名-年月日-时分-提交 id）'}
-            </Typography.Text>
-            <Space size={4}>
-              <span>仅构建 latest</span>
-              <Switch
-                size='small'
-                checked={!!project.latestOnly}
-                loading={latestOnlyLoading}
-                disabled={!PermUtils.hasPermission('project:save')}
-                onChange={this.toggleLatestOnly}
-              />
-            </Space>
-          </div>
-          <Table
-            size='small'
-            rowKey='id'
-            pagination={false}
-            scroll={{x: 'max-content'}}
-            dataSource={versions}
-            columns={[
-              {title: 'tag', dataIndex: 'tag'},
-              {
-                title: '完整地址', dataIndex: 'fullUrl',
-                render: (v) => <Typography.Text copyable code>{v}</Typography.Text>
-              },
-              {title: '来源', dataIndex: 'source', width: 90, render: (s) => sourceTag(s)},
-              {title: '构建时间', dataIndex: 'buildTime', width: 160, render: (v) => formatTime(v)},
-              {
-                title: '大小', dataIndex: 'size', width: 100,
-                render: (v) => v ? formatBytes(v) : '-'
-              },
-              {
-                title: '声明端口', dataIndex: 'exposedPorts',
-                render: (list) => (list && list.length) ? list.join(', ') : '-'
-              },
-              {
-                title: '声明卷', dataIndex: 'volumes',
-                render: (list) => (list && list.length) ? list.join(', ') : '-'
-              },
-              {
-                title: '声明环境变量', dataIndex: 'envs',
-                render: (list) => (list && list.length) ? list.join(', ') : '-'
-              },
-            ]}
-          />
-        </div>
+        label: '版本',
+        children: <Table
+          size='small'
+          rowKey='id'
+          pagination={false}
+          scroll={{x: 'max-content'}}
+          dataSource={versions}
+          columns={[
+            {title: 'tag', dataIndex: 'tag'},
+            {
+              title: '完整地址', dataIndex: 'fullUrl',
+              render: (v) => <Typography.Text copyable code>{v}</Typography.Text>
+            },
+            {title: '来源', dataIndex: 'source', width: 90, render: (s) => sourceTag(s)},
+            {title: '构建时间', dataIndex: 'buildTime', width: 160, render: (v) => formatTime(v)},
+            {
+              title: '大小', dataIndex: 'size', width: 100,
+              render: (v) => v ? formatBytes(v) : '-'
+            },
+            {
+              title: '声明端口', dataIndex: 'exposedPorts',
+              render: (list) => (list && list.length) ? list.join(', ') : '-'
+            },
+            {
+              title: '声明卷', dataIndex: 'volumes',
+              render: (list) => (list && list.length) ? list.join(', ') : '-'
+            },
+            {
+              title: '声明环境变量', dataIndex: 'envs',
+              render: (list) => (list && list.length) ? list.join(', ') : '-'
+            },
+          ]}
+        />
       },
       {
         key: 'apps',
@@ -721,145 +696,210 @@ export default class extends React.Component {
         />
       },
       {
-        key: 'webhook',
-        label: '自动触发',
-        children: this.renderWebhook()
+        key: 'setting',
+        label: '设置',
+        children: this.renderSettings()
       }
     ]
 
     return <Tabs items={items}/>
   }
 
-  renderWebhook = () => {
-    const {project, codeSources, webhookAutoLoading, webhookBranchLoading} = this.state
-    const canManage = PermUtils.hasPermission('project:webhook')
-    // 自动配置只支持 GitLab：匹配不到 GitLab 代码源时不展示；历史上已开启过的仍展示，否则没有入口关闭
+  renderSettings = () => {
+    const {
+      project, codeSources, webhookAutoLoading, webhookBranchLoading,
+      notifyEmailLoading, latestOnlyLoading, branchModalOpen
+    } = this.state
+    const canSave = PermUtils.hasPermission('project:save')
+    const canWebhook = PermUtils.hasPermission('project:webhook')
     const gitlabSource = findGitLabSource(project.gitUrl, codeSources)
     const sshOnly = gitlabSource?.data?.authType === 'SSH_KEY'
     const showAutoConfig = !!gitlabSource || !!project.webhookAuto
+    // 未显式关闭时默认开启分支推送（兼容老数据里的 null）
+    const branchEnabled = project.webhookBranch !== false
+    const rowStyle = {
+      display: 'flex',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: 16,
+      flexWrap: 'wrap',
+    }
+    const titleStyle = {fontWeight: 500, marginBottom: 2}
 
-    return (<div className='page-card page-card-wide'>
-      <Row gutter={16} align='top'>
-        <Col xs={24} lg={15} xl={17} xxl={18}>
-          <Descriptions column={1} size='small' bordered styles={{label: {whiteSpace: 'nowrap'}}}>
-            <Descriptions.Item label='Webhook 地址'>
-              <Space wrap>
-                <Typography.Text copyable={{text: this.webhookUrl()}} code style={{wordBreak: 'break-all'}}>
-                  {this.webhookUrl()}
-                </Typography.Text>
-                <Popconfirm
-                  title='重置 Webhook 令牌？'
-                  description='旧地址会立即失效，需要同步更新代码仓库中的 Webhook；若已开启自动配置，会同时删除仓库上的旧 Webhook 并关闭自动配置。'
-                  okText='重置'
-                  cancelText='取消'
-                  onConfirm={this.resetWebhook}>
-                  <Button size='small' disabled={!canManage}>重置令牌</Button>
-                </Popconfirm>
-              </Space>
-            </Descriptions.Item>
+    return <div>
+      <div style={rowStyle}>
+        <div style={{flex: '1 1 320px'}}>
+          <div style={titleStyle}>仅构建 latest</div>
+          <Typography.Text type='secondary'>
+            {project.latestOnly
+              ? '每次构建只推送 latest，不保留版本号标签'
+              : '同时推送版本号与 latest，可按版本回滚或固定部署'}
+          </Typography.Text>
+        </div>
+        <Switch
+          checked={!!project.latestOnly}
+          loading={latestOnlyLoading}
+          disabled={!canSave}
+          onChange={this.toggleLatestOnly}
+        />
+      </div>
 
-            <Descriptions.Item label='说明'>
-              <Space direction='vertical' size={4}>
-                <Typography.Text type='secondary'>
-                  推送形如 vX.Y.Z 的 tag 会构建对应版本，镜像版本即 tag 名。
-                </Typography.Text>
-                <Typography.Text type='secondary'>
-                  勾选「分支推送」后，仅推送所配置的分支才会构建该分支最新代码，镜像版本为
-                  「分支名-年月日-时分-提交 id」并更新 latest。
-                </Typography.Text>
-                {project.latestOnly && (
-                  <Typography.Text type='secondary'>
-                    已开启「仅构建 latest」：tag 推送与分支推送都只更新 latest，不产出版本号标签。
-                  </Typography.Text>
-                )}
-                <Typography.Text type='secondary'>
-                  所有 Webhook 触发的构建均使用系统默认构建节点。
-                </Typography.Text>
-                <Typography.Text type='secondary'>
-                  手动配置时，把上面的地址填入代码仓库的 Webhook，事件勾选 Push 与 Tag push。
-                </Typography.Text>
-              </Space>
-            </Descriptions.Item>
+      <Divider className='mt-3 mb-3'/>
 
-            <Descriptions.Item label='推送触发'>
-              <Space direction='vertical' size='small' style={{width: '100%'}}>
-                <Space wrap>
-                  <Checkbox checked disabled readOnly>tag 推送</Checkbox>
-                  <Typography.Text type='secondary'>vX.Y.Z 形式的 tag 始终构建，暂不支持关闭</Typography.Text>
-                </Space>
-                <Space wrap>
-                  <Checkbox
-                    checked={!!project.webhookBranch}
-                    disabled={!canManage || webhookBranchLoading}
-                    onChange={e => this.toggleBranchBuild(e.target.checked)}
-                  >分支推送</Checkbox>
-                  <Typography.Text type='secondary'>仅构建下列分支的最新代码</Typography.Text>
-                </Space>
-                {project.webhookBranch && (
-                  <div style={{paddingLeft: 24}}>
-                    <Space.Compact style={{maxWidth: 480, width: '100%'}}>
-                      <Input
-                        value={this.branchText()}
-                        disabled={!canManage}
-                        placeholder='默认 master,main'
-                        onChange={e => this.setState({webhookBranchesText: e.target.value})}
-                        onPressEnter={this.saveBranches}
-                      />
-                      <Button
-                        onClick={this.saveBranches}
-                        loading={webhookBranchLoading}
-                        disabled={!canManage}
-                      >保存</Button>
-                    </Space.Compact>
-                  </div>
-                )}
-                <Typography.Text type='secondary'>
-                  多个分支用英文逗号分隔，留空默认 master,main。
-                </Typography.Text>
-                {!canManage && (
-                  <Typography.Text type='secondary'>缺少 Webhook 权限，仅可查看。</Typography.Text>
-                )}
-              </Space>
-            </Descriptions.Item>
-          </Descriptions>
-        </Col>
+      <div style={rowStyle}>
+        <div style={{flex: '1 1 320px'}}>
+          <div style={titleStyle}>邮件通知</div>
+          <Typography.Text type='secondary'>
+            {project.notifyEmail
+              ? `构建成功或失败后发送至 ${project.createUserEmail || '项目创建人'}`
+              : (project.createUserEmail
+                ? '构建成功或失败后发送邮件提醒项目创建人'
+                : '项目创建人尚未配置邮箱，请先在「用户管理」中补充')}
+          </Typography.Text>
+        </div>
+        <Switch
+          checked={!!project.notifyEmail}
+          loading={notifyEmailLoading}
+          disabled={!canSave || (!project.notifyEmail && !project.createUserEmail)}
+          onChange={this.toggleNotifyEmail}
+        />
+      </div>
 
-        {showAutoConfig && (
-          <Col xs={24} lg={9} xl={7} xxl={6}>
-            <Card
-              size='small'
-              title='GitLab 自动配置'
-              extra={<Tag color={project.webhookAuto ? 'success' : 'default'}>
+      <Divider className='mt-3 mb-3'/>
+
+      <div style={rowStyle}>
+        <div style={{flex: '1 1 320px'}}>
+          <div style={titleStyle}>Webhook 地址</div>
+          <Typography.Text type='secondary'>
+            添加到代码仓库的 Webhook，事件勾选 Push 与 Tag push；触发构建使用系统默认节点
+          </Typography.Text>
+        </div>
+        <Popconfirm
+          title='重置 Webhook 令牌？'
+          description='旧地址会立即失效，需同步更新代码仓库；若已开启 GitLab 自动配置，也会关闭并删除仓库上的 Webhook。'
+          okText='重置'
+          cancelText='取消'
+          onConfirm={this.resetWebhook}>
+          <Button disabled={!canWebhook}>重置令牌</Button>
+        </Popconfirm>
+      </div>
+      <div style={{marginTop: 8}}>
+        <Typography.Text copyable={{text: this.webhookUrl()}} code style={{wordBreak: 'break-all'}}>
+          {this.webhookUrl()}
+        </Typography.Text>
+      </div>
+
+      <Divider className='mt-3 mb-3'/>
+
+      <div style={rowStyle}>
+        <div style={{flex: '1 1 320px'}}>
+          <div style={titleStyle}>标签推送</div>
+          <Typography.Text type='secondary'>
+            推送 vX.Y.Z 格式的标签时自动构建，镜像版本即标签名
+          </Typography.Text>
+        </div>
+        <Tag color='success' style={{marginInlineEnd: 0}}>始终开启</Tag>
+      </div>
+
+      <Divider className='mt-3 mb-3'/>
+
+      <div style={rowStyle}>
+        <div style={{flex: '1 1 320px'}}>
+          <div style={titleStyle}>分支推送</div>
+          <Typography.Text type='secondary'>
+            推送指定分支时自动构建，版本为「分支名-时间-提交 id」并更新 latest
+          </Typography.Text>
+        </div>
+        <Switch
+          checked={branchEnabled}
+          disabled={!canWebhook || webhookBranchLoading}
+          onChange={checked => this.toggleBranchBuild(checked)}
+        />
+      </div>
+      {branchEnabled && (
+        <div style={{marginTop: 8, display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap'}}>
+          <Typography.Text type='secondary'>自动构建分支：</Typography.Text>
+          <Typography.Text>{project.webhookBranches || 'master,main'}</Typography.Text>
+          <Button
+            size='small'
+            type='link'
+            icon={<EditOutlined/>}
+            disabled={!canWebhook}
+            onClick={this.openBranchModal}
+          >修改</Button>
+        </div>
+      )}
+      {project.latestOnly && (
+        <div style={{marginTop: 8}}>
+          <Typography.Text type='secondary' style={{fontSize: 12}}>
+            已开启「仅构建 latest」：标签与分支推送都只更新 latest
+          </Typography.Text>
+        </div>
+      )}
+
+      {showAutoConfig && <>
+        <Divider className='mt-3 mb-3'/>
+        <div style={rowStyle}>
+          <div style={{flex: '1 1 320px'}}>
+            <div style={{...titleStyle, display: 'flex', alignItems: 'center', gap: 8}}>
+              GitLab 自动配置
+              <Tag color={project.webhookAuto ? 'success' : 'default'} style={{marginInlineEnd: 0}}>
                 {project.webhookAuto ? '已开启' : '未开启'}
-              </Tag>}>
-              <Space direction='vertical' size='small' style={{width: '100%'}}>
-                <Space wrap>
-                  <Switch
-                    checked={!!project.webhookAuto}
-                    loading={webhookAutoLoading}
-                    disabled={!canManage || (sshOnly && !project.webhookAuto)}
-                    onChange={this.toggleWebhook}
-                  />
-                  <Typography.Text type='secondary'>
-                    {project.webhookAuto ? '已在本项目的 GitLab 仓库上创建' : '开启后自动创建，关闭时删除'}
-                  </Typography.Text>
-                </Space>
-                <Typography.Text type='secondary' style={{fontSize: 12}}>
-                  {sshOnly
-                    ? '当前代码源使用 SSH 私钥，无法调用 GitLab API，请改为访问令牌或账号密码。'
-                    : '需要代码源访问令牌（api 权限）或账号密码。其他类型代码源请手动添加 Webhook。'}
+              </Tag>
+            </div>
+            <Typography.Text type='secondary'>
+              {sshOnly
+                ? '当前代码源使用 SSH 私钥，无法调用 GitLab API，请改用访问令牌或账号密码'
+                : (project.webhookAuto
+                  ? '已在本项目仓库创建 Webhook，关闭时会自动删除'
+                  : '开启后自动在本项目仓库创建 Webhook，关闭时删除；其他代码源请手动配置')}
+            </Typography.Text>
+            {!gitlabSource && (
+              <div style={{marginTop: 4}}>
+                <Typography.Text type='warning'>
+                  未匹配到 GitLab 代码源，请到「设置 - 代码源」检查
                 </Typography.Text>
-                {!gitlabSource && (
-                  <Typography.Text type='warning' style={{fontSize: 12}}>
-                    未匹配到 GitLab 代码源，建议关闭并到【设置-代码源】检查。
-                  </Typography.Text>
-                )}
-              </Space>
-            </Card>
-          </Col>
-        )}
-      </Row>
-    </div>)
-  }
+              </div>
+            )}
+          </div>
+          <Switch
+            checked={!!project.webhookAuto}
+            loading={webhookAutoLoading}
+            disabled={!canWebhook || (sshOnly && !project.webhookAuto)}
+            onChange={this.toggleWebhook}
+          />
+        </div>
+      </>}
 
+      {!canWebhook && (
+        <div style={{marginTop: 12}}>
+          <Typography.Text type='secondary'>没有 Webhook 管理权限，仅可查看</Typography.Text>
+        </div>
+      )}
+
+      <Modal
+        title='修改自动构建分支'
+        open={branchModalOpen}
+        okText='保存'
+        cancelText='取消'
+        confirmLoading={webhookBranchLoading}
+        onOk={this.saveBranches}
+        onCancel={() => this.setState({branchModalOpen: false, webhookBranchesText: null})}
+      >
+        <div style={{marginBottom: 8}}>
+          <Typography.Text type='secondary'>
+            多个分支用英文逗号分隔，留空默认 master,main
+          </Typography.Text>
+        </div>
+        <Input
+          value={this.branchText()}
+          autoFocus
+          disabled={!canWebhook}
+          placeholder='默认 master,main'
+          onChange={e => this.setState({webhookBranchesText: e.target.value})}
+          onPressEnter={this.saveBranches}
+        />
+      </Modal>
+    </div>
+  }
 }

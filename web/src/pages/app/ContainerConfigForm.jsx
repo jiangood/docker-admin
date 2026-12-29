@@ -9,8 +9,8 @@ import {HttpClient} from "@jiangood/open-admin";
  * 直接绑定父 Form 中以 namePrefix 为前缀的字段，放在父 Form 内使用：
  *   <ContainerConfigForm namePrefix={['config']} imageUrl={...} imageTag={...}/>
  *
- * 传 appId 时读取 admin/app/configMeta（详情页用）；
- * 否则按 imageUrl + imageTag 读取 admin/app/configMetaByImage（新建应用 / docker run 用）。
+ * 传 appId 时读取 api/app/configMeta（详情页用）；
+ * 否则按 imageUrl + imageTag 读取 api/app/configMetaByImage（新建应用 / docker run 用）。
  * 两处返回的只是镜像声明的端口/卷，用于在配置里还没有对应字段时预填默认值，
  * 端口与文件映射始终可自由增删改。
  *
@@ -25,9 +25,25 @@ const NETWORK_OPTIONS = [
 ]
 
 const portsColumns = [
-    {title: '主机端口', dataIndex: 'publicPort', dataType: 'InputNumber', width: 160},
-    {title: '容器端口', dataIndex: 'privatePort', dataType: 'InputNumber', width: 160},
-    {title: '协议', dataIndex: 'protocol', dataType: 'Select', valueEnum: {TCP: 'TCP', UDP: 'UDP'}, width: 120},
+    {
+        title: '主机端口', dataIndex: 'publicPort', width: 240,
+        render: (p, i, edit) => <Input
+            style={{width: '100%'}}
+            value={p.publicPort ?? ''}
+            placeholder='如 8080 或 8000-8010'
+            onChange={e => edit('publicPort', e.target.value)}
+        />,
+    },
+    {
+        title: '容器端口', dataIndex: 'privatePort', width: 240,
+        render: (p, i, edit) => <Input
+            style={{width: '100%'}}
+            value={p.privatePort ?? ''}
+            placeholder='如 80 或 8000-8010'
+            onChange={e => edit('privatePort', e.target.value)}
+        />,
+    },
+    {title: '协议', dataIndex: 'protocol', dataType: 'Select', valueEnum: {TCP: 'TCP', UDP: 'UDP'}, width: 110},
 ]
 
 const bindsColumns = [
@@ -100,8 +116,8 @@ function normalize(meta, cfg, appName) {
     // 删掉的端口/卷不会被镜像声明重新加回来
     if (next.ports == null && meta?.ports?.length) {
         next.ports = meta.ports.map(p => ({
-            publicPort: p.privatePort,
-            privatePort: p.privatePort,
+            publicPort: String(p.privatePort),
+            privatePort: String(p.privatePort),
             protocol: p.protocol,
         }))
     }
@@ -133,7 +149,7 @@ export default function ContainerConfigForm({namePrefix, imageUrl, imageTag, app
     useEffect(() => {
         if (appId) {
             setLoading(true)
-            HttpClient.get('admin/app/configMeta', {id: appId})
+            HttpClient.get('app/configMeta', {id: appId})
                 .then(rs => setMeta(rs.data))
                 .catch(() => setMeta(null))
                 .finally(() => setLoading(false))
@@ -145,7 +161,7 @@ export default function ContainerConfigForm({namePrefix, imageUrl, imageTag, app
             return
         }
         setLoading(true)
-        HttpClient.get('admin/app/configMetaByImage', {imageUrl, imageTag})
+        HttpClient.get('app/configMetaByImage', {imageUrl, imageTag})
             .then(rs => setMeta(rs.data))
             .catch(() => setMeta(null))
             .finally(() => setLoading(false))
@@ -226,8 +242,8 @@ export default function ContainerConfigForm({namePrefix, imageUrl, imageTag, app
     const portsItem = (!cfg.networkMode || cfg.networkMode === 'bridge') && (
         <Form.Item label='端口映射' name={name('ports')} style={itemStyle}
                    tooltip={hasDeclaredPorts
-                       ? '已按镜像声明的端口预填，可自由增删改；主机端口留空表示不映射'
-                       : '按需添加「主机端口 → 容器端口」映射，主机端口留空表示不映射'}>
+                       ? '已按镜像声明的端口预填，可自由增删改；端口可直接输入单端口或范围（如 8000-8010），主机端口留空表示不映射'
+                       : '按需添加「主机端口 → 容器端口」映射，端口可直接输入单端口或范围（如 8000-8010），主机端口留空表示不映射'}>
             <EditTable columns={portsColumns}
                        defaultRow={{protocol: 'TCP'}} extra='暂无端口'/>
         </Form.Item>

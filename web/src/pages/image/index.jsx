@@ -83,7 +83,7 @@ export default class extends React.Component {
     ]
 
     handleDelete = record => {
-        HttpClient.postForm('admin/image/delete', {id: record.id}).then(rs => {
+        HttpClient.postForm('image/delete', {id: record.id}).then(rs => {
             message.success(rs.message || '删除成功')
             this.tableRef.current.reload()
         })
@@ -111,7 +111,7 @@ export default class extends React.Component {
                         <Input prefix={<SearchOutlined/>} placeholder='搜索镜像名' allowClear/>
                     </Form.Item>
                 )}
-                request={(params) => HttpClient.get('admin/image/page', params)}
+                request={(params) => HttpClient.get('image/page', params)}
                 columns={this.columns}
             />
             <ImageManualModal ref={this.manualModalRef}

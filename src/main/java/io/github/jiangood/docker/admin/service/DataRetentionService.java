@@ -2,7 +2,6 @@ package io.github.jiangood.docker.admin.service;
 
 import cn.hutool.core.util.StrUtil;
 import io.github.jiangood.docker.admin.config.DockerSettings;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Resource;

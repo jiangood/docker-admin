@@ -39,6 +39,9 @@ public enum DeployTrigger {
     @DictItem(label = "转为应用")
     ADOPT,
 
+    /**
+     * 历史值：配置版本回滚功能已移除，枚举保留是为了让升级前的部署记录仍能正常反序列化。
+     */
     @DictItem(label = "版本回滚")
     ROLLBACK
 

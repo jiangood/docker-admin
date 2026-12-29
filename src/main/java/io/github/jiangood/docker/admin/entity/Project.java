@@ -128,6 +128,9 @@ public class Project extends BaseEntity {
         if (StrUtil.isBlank(webhookToken)) {
             webhookToken = RandomUtil.randomString(32);
         }
+        if (webhookBranch == null) {
+            webhookBranch = Boolean.TRUE;
+        }
     }
 
 

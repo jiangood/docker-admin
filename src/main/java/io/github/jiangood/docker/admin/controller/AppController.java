@@ -40,7 +40,7 @@ import java.util.Map;
 
 @RestController
 @Slf4j
-@RequestMapping("admin/app")
+@RequestMapping("api/app")
 public class AppController {
 
     @Resource
@@ -155,7 +155,7 @@ public class AppController {
 
     /**
      * 应用容器的详情（基本信息 + 只读配置），供应用详情页的通用容器组件使用。
-     * 与主机维度的 {@code admin/container/inspect} 相对，这里额外做了组织数据权限校验。
+     * 与主机维度的 {@code api/container/inspect} 相对，这里额外做了组织数据权限校验。
      */
     @HasPermission("app:view")
     @RequestMapping("containerDetail")
@@ -264,28 +264,6 @@ public class AppController {
         return AjaxResult.ok().data(options);
     }
 
-
-    /**
-     * 应用配置版本历史（每次成功部署后记录一份快照）。
-     */
-    @HasPermission("app:view")
-    @RequestMapping("configVersions")
-    public AjaxResult configVersions(String id) {
-        assertAppAccess(id);
-        return AjaxResult.ok().data(service.listConfigVersions(id));
-    }
-
-    /**
-     * 一键回滚到指定配置版本并触发重新部署。
-     */
-    @Log("应用-配置回滚")
-    @HasPermission("app:deploy")
-    @RequestMapping("rollbackConfig")
-    public AjaxResult rollbackConfig(String id, String versionId) {
-        assertAppAccess(id);
-        service.rollbackToVersion(id, versionId);
-        return AjaxResult.ok().msg("已提交回滚部署");
-    }
 
     @Log("应用-删除")
     @HasPermission("app:delete")

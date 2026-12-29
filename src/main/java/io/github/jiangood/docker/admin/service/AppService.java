@@ -15,7 +15,6 @@ import com.github.dockerjava.api.exception.NotFoundException;
 import com.github.dockerjava.api.model.*;
 import io.github.jiangood.docker.admin.BuildSuccessEvent;
 import io.github.jiangood.docker.admin.config.DockerSettings;
-import io.github.jiangood.docker.admin.dao.AppConfigVersionRepository;
 import io.github.jiangood.docker.admin.dao.AppRepository;
 import io.github.jiangood.docker.admin.dao.DeployLogRepository;
 import io.github.jiangood.docker.admin.dao.HostRepository;
@@ -23,7 +22,6 @@ import io.github.jiangood.docker.admin.dto.ContainerVo;
 import io.github.jiangood.docker.admin.dto.ConvertToAppVo;
 import io.github.jiangood.docker.admin.dto.ImageConfigMetaVo;
 import io.github.jiangood.docker.admin.entity.App;
-import io.github.jiangood.docker.admin.entity.AppConfigVersion;
 import io.github.jiangood.docker.admin.entity.BuildLog;
 import io.github.jiangood.docker.admin.entity.DeployLog;
 import io.github.jiangood.docker.admin.entity.DeployTrigger;
@@ -31,7 +29,7 @@ import io.github.jiangood.docker.admin.entity.Host;
 import io.github.jiangood.docker.admin.entity.ImageTag;
 import io.github.jiangood.docker.admin.entity.Project;
 import io.github.jiangood.docker.admin.util.ImageUrlUtils;
-import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
+import io.github.jiangood.docker.admin.util.PortMappingUtils;
 import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
 import io.github.jiangood.docker.sdk.engine.DefaultCallback;
 import io.github.jiangood.docker.sdk.engine.DockerClientManager;
@@ -111,9 +109,6 @@ public class AppService extends BaseService<App> {
     @Resource
     DeploymentBackupSupport deployBackupSupport;
 
-    @Resource
-    AppConfigVersionRepository appConfigVersionRepository;
-
     /**
      * 应用分页查询：组织数据范围条件在服务层统一追加。
      */
@@ -153,6 +148,7 @@ public class AppService extends BaseService<App> {
         if (input.getSysOrg() == null || StrUtil.isBlank(input.getSysOrg().getId())) {
             input.setSysOrg(null);
         }
+        normalizeConfig(input.getConfig());
         if (StrUtil.isBlank(input.getId())) {
             return create(input);
         }
@@ -475,7 +471,7 @@ public class AppService extends BaseService<App> {
         return new ArrayList<>(ports.values());
     }
 
-    private static void portBinding(Map<String, App.PortBinding> ports, ExposedPort ep, Integer publicPort) {
+    private static void portBinding(Map<String, App.PortBinding> ports, ExposedPort ep, String publicPort) {
         if (ep == null) {
             return;
         }
@@ -483,7 +479,7 @@ public class AppService extends BaseService<App> {
         String key = ep.getPort() + "/" + protocol;
         App.PortBinding binding = ports.computeIfAbsent(key, k -> {
             App.PortBinding item = new App.PortBinding();
-            item.setPrivatePort(ep.getPort());
+            item.setPrivatePort(String.valueOf(ep.getPort()));
             item.setProtocol(protocol);
             return item;
         });
@@ -492,12 +488,14 @@ public class AppService extends BaseService<App> {
         }
     }
 
-    private static Integer parsePort(String spec) {
+    private static String parsePort(String spec) {
         if (StrUtil.isBlank(spec)) {
             return null;
         }
+        String port = spec.trim();
         try {
-            return Integer.parseInt(spec.trim());
+            Integer.parseInt(port);
+            return port;
         } catch (NumberFormatException e) {
             return null;
         }
@@ -638,8 +636,7 @@ public class AppService extends BaseService<App> {
         DeployLog savedLog = deployLogRepository.saveAndFlush(deployLog);
 
         try {
-            taskRunner.submit(savedLog.getId(), SysTaskLog.TYPE_DEPLOY,
-                    latest.getName() + " · 部署", "app:view",
+            taskRunner.submit(savedLog.getId(), TaskTypes.DEPLOY,
                     () -> doDeploy(latest, forcePull, trigger, migrationTargetHost, savedLog));
         } catch (RuntimeException e) {
             // 任务未能进入执行器：部署记录补成失败终态，调用方会释放部署锁
@@ -739,7 +736,7 @@ public class AppService extends BaseService<App> {
             App.AppConfig cfg = app.getConfig();
 
             // 端口 / 卷完全以应用配置为准：镜像声明只在新建应用时作为默认值，用户可以自由增删改
-            List<String> portSpecs = portsFromConfig(cfg);
+            List<PortMappingUtils.PortMapping> portMappings = PortMappingUtils.expand(cfg);
             List<String> volumePaths = volumesFromConfig(cfg);
 
             // 先把新容器的完整配置准备好（包含端口解析、目录探测），再碰旧容器；
@@ -758,17 +755,29 @@ public class AppService extends BaseService<App> {
                 // 仅桥接模式下使用端口映射
                 if (StrUtil.isBlank(cfg.getNetworkMode()) || cfg.getNetworkMode().equals("bridge")) {
                     Ports ports = new Ports();
+                    Map<String, ExposedPort> exposedBySpec = new LinkedHashMap<>();
+                    Map<String, List<Integer>> publicPortsBySpec = new LinkedHashMap<>();
 
-                    for (String spec : portSpecs) {
-                        ExposedPort e = ExposedPort.parse(spec);
-                        exposedPorts.add(e);
-
-                        App.PortBinding binding = findPortBinding(cfg, e);
-                        if (binding != null && binding.getPublicPort() != null) {
-                            ports.bind(e, Ports.Binding.bindPort(binding.getPublicPort()));
-                            hasPublishedPorts = true;
+                    for (PortMappingUtils.PortMapping mapping : portMappings) {
+                        String spec = mapping.privatePort() + "/"
+                                + StrUtil.blankToDefault(mapping.protocol(), "tcp");
+                        exposedBySpec.computeIfAbsent(spec, ExposedPort::parse);
+                        publicPortsBySpec.computeIfAbsent(spec, k -> new ArrayList<>());
+                        if (mapping.publicPort() != null) {
+                            publicPortsBySpec.get(spec).add(mapping.publicPort());
                         }
                     }
+                    for (Map.Entry<String, ExposedPort> entry : exposedBySpec.entrySet()) {
+                        ExposedPort e = entry.getValue();
+                        List<Integer> publicPorts = publicPortsBySpec.get(entry.getKey());
+                        if (publicPorts != null) {
+                            for (Integer publicPort : publicPorts) {
+                                ports.bind(e, Ports.Binding.bindPort(publicPort));
+                                hasPublishedPorts = true;
+                            }
+                        }
+                    }
+                    exposedPorts.addAll(exposedBySpec.values());
 
                     hostConfig.withPortBindings(ports);
                 }
@@ -946,7 +955,6 @@ public class AppService extends BaseService<App> {
 
             // 新容器已经启动并完成必要的主机归属切换，本次部署视为成功；后续旧容器清理均为尽力而为。
             success = true;
-            recordConfigVersion(app, trigger, tag);
 
             if (migration) {
                 fileLog.info("应用已切换到目标主机：{}", migrationTargetHost.getName());
@@ -1098,65 +1106,6 @@ public class AppService extends BaseService<App> {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("健康检查被中断", e);
             }
-        }
-    }
-
-    /**
-     * 部署成功后记录一份配置版本快照，用于查看历史与一键回滚。
-     */
-    private void recordConfigVersion(App app, DeployTrigger trigger, String imageTag) {
-        try {
-            List<AppConfigVersion> history =
-                    appConfigVersionRepository.findByAppIdOrderByVersionNoAsc(app.getId());
-            int nextVersion = history.isEmpty() || history.get(history.size() - 1).getVersionNo() == null
-                    ? 1 : history.get(history.size() - 1).getVersionNo() + 1;
-            AppConfigVersion version = new AppConfigVersion();
-            version.setAppId(app.getId());
-            version.setVersionNo(nextVersion);
-            version.setAppName(app.getName());
-            version.setImageUrl(app.getImageUrl());
-            version.setImageTag(StrUtil.isNotBlank(imageTag) ? imageTag : app.getImageTag());
-            version.setTriggerType(trigger == null ? DeployTrigger.MANUAL.name() : trigger.name());
-            version.setConfigJson(JsonTool.toJson(app.getConfig()));
-            appConfigVersionRepository.save(version);
-        } catch (Exception e) {
-            log.warn("保存应用 {} 配置版本失败: {}", app.getId(), e.getMessage());
-        }
-    }
-
-    /**
-     * 应用配置版本历史，最新在前。
-     */
-    public List<AppConfigVersion> listConfigVersions(String appId) {
-        return appConfigVersionRepository.findByAppIdOrderByVersionNoDesc(appId);
-    }
-
-    /**
-     * 回滚到指定配置版本：恢复该版本的镜像 tag 与容器配置，并触发一次重新部署。
-     */
-    public App rollbackToVersion(String appId, String versionId) {
-        App app = requireApp(appId);
-        AppConfigVersion version = appConfigVersionRepository.findById(versionId).orElse(null);
-        Assert.notNull(version, "配置版本不存在");
-        Assert.isTrue(appId.equals(version.getAppId()), "配置版本不属于该应用");
-        if (!tryAcquireDeploy(appId)) {
-            throw new BusinessException("应用「" + app.getName() + "」正在部署中，请等待本次部署结束");
-        }
-        try {
-            if (StrUtil.isNotBlank(version.getImageTag())) {
-                app.setImageTag(version.getImageTag());
-            }
-            if (StrUtil.isNotBlank(version.getConfigJson())) {
-                App.AppConfig cfg = JsonTool.jsonToBean(version.getConfigJson(), App.AppConfig.class);
-                normalizeConfig(cfg);
-                app.setConfig(cfg);
-            }
-            App saved = appRepository.save(app);
-            dispatchDeployLocked(saved, false, DeployTrigger.ROLLBACK, null);
-            return saved;
-        } catch (RuntimeException e) {
-            releaseDeploy(appId);
-            throw e;
         }
     }
 
@@ -1521,26 +1470,13 @@ public class AppService extends BaseService<App> {
         if (cfg.getPorts() == null) {
             cfg.setPorts(new ArrayList<>());
         }
+        PortMappingUtils.validate(cfg);
         if (cfg.getBinds() == null) {
             cfg.setBinds(new ArrayList<>());
         }
         if (cfg.getEnvs() == null) {
             cfg.setEnvs(new ArrayList<>());
         }
-    }
-
-    /**
-     * 从应用配置中取出要暴露的端口（去重，格式 80/tcp）。
-     */
-    private static List<String> portsFromConfig(App.AppConfig cfg) {
-        if (cfg == null || cfg.getPorts() == null) {
-            return List.of();
-        }
-        return cfg.getPorts().stream()
-                .filter(p -> p != null && p.getPrivatePort() != null)
-                .map(p -> portKey(p.getPrivatePort(), p.getProtocol()))
-                .distinct()
-                .toList();
     }
 
     /**
@@ -1557,16 +1493,6 @@ public class AppService extends BaseService<App> {
                 .toList();
     }
 
-    private App.PortBinding findPortBinding(App.AppConfig cfg, ExposedPort exposedPort) {
-        if (cfg == null || cfg.getPorts() == null) {
-            return null;
-        }
-        String key = portKey(exposedPort.getPort(), exposedPort.getProtocol().toString());
-        return cfg.getPorts().stream()
-                .filter(p -> p.getPrivatePort() != null && portKey(p.getPrivatePort(), p.getProtocol()).equals(key))
-                .findFirst().orElse(null);
-    }
-
     private App.BindConfig findBindConfig(App.AppConfig cfg, String privateVolume) {
         if (cfg == null || cfg.getBinds() == null) {
             return null;
@@ -1576,11 +1502,6 @@ public class AppService extends BaseService<App> {
                 .filter(b -> StrUtil.isNotBlank(b.getPrivateVolume())
                         && normalizeVolumePath(b.getPrivateVolume()).equals(path))
                 .findFirst().orElse(null);
-    }
-
-    private static String portKey(Integer port, String protocol) {
-        String p = StrUtil.isBlank(protocol) ? "tcp" : protocol.toLowerCase();
-        return port + "/" + p;
     }
 
     private static String normalizeVolumePath(String path) {

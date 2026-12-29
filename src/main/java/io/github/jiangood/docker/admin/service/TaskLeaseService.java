@@ -4,8 +4,6 @@ import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import io.github.jiangood.docker.admin.dao.TaskLeaseRepository;
 import io.github.jiangood.docker.admin.entity.TaskLease;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
-import io.github.jiangood.openadmin.modules.task.service.SysTaskLogService;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Resource;
@@ -26,7 +24,7 @@ import java.util.concurrent.TimeUnit;
  * <p>
  * 任务开始时落一条 RUNNING 租约，后台线程每 15 秒刷新 heartbeatAt；任务结束时写入终态。
  * 平台重启后由 {@link #recoverAfterRestart()} 把遗留 RUNNING 租约标记为失败，
- * 同时调用框架任务记录收尾，避免页面一直显示运行中。
+ * 并清理内存中的运行登记。
  */
 @Slf4j
 @Service
@@ -43,9 +41,6 @@ public class TaskLeaseService {
 
     @Resource
     private TaskLeaseRepository repository;
-
-    @Resource
-    private SysTaskLogService taskLogService;
 
     @Resource
     private TaskLogRegistry taskLogRegistry;
@@ -138,11 +133,6 @@ public class TaskLeaseService {
             } catch (Exception ignored) {
                 // 内存登记可能已不存在
             }
-            try {
-                taskLogService.finish(lease.getLogId(), false, "平台重启，任务中断");
-            } catch (Exception e) {
-                log.debug("清扫任务记录失败: logId={} {}", lease.getLogId(), e.getMessage());
-            }
         }
         return running.size();
     }
@@ -187,11 +177,6 @@ public class TaskLeaseService {
                     taskLogRegistry.finish(lease.getLogId());
                 } catch (Exception ignored) {
                     // ignore
-                }
-                try {
-                    taskLogService.finish(lease.getLogId(), false, "任务心跳超时，判定失联");
-                } catch (Exception e) {
-                    log.debug("写入失联任务终态失败: logId={} {}", lease.getLogId(), e.getMessage());
                 }
             }
         }

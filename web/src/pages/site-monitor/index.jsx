@@ -159,7 +159,7 @@ export default class extends React.Component {
             message.error('HEAD 请求没有响应体，无法做关键词判定，请改用 GET 或清空关键词')
             return
         }
-        HttpClient.post('admin/site-monitor/save', values).then(rs => {
+        HttpClient.post('site-monitor/save', values).then(rs => {
             message.success(rs.message || '保存成功')
             this.setState({formOpen: false})
             this.tableRef.current.reload()
@@ -167,7 +167,7 @@ export default class extends React.Component {
     }
 
     handleDelete = record => {
-        HttpClient.postForm('admin/site-monitor/delete', {id: record.id}).then(rs => {
+        HttpClient.postForm('site-monitor/delete', {id: record.id}).then(rs => {
             message.success(rs.message || '删除成功')
             this.tableRef.current.reload()
         })
@@ -176,7 +176,7 @@ export default class extends React.Component {
     /** 立即检测：同步等结果，完成后就地提示本次判定并刷新列表。 */
     handleCheck = record => {
         this.setState({checkingId: record.id})
-        HttpClient.postForm('admin/site-monitor/check', {id: record.id}).then(rs => {
+        HttpClient.postForm('site-monitor/check', {id: record.id}).then(rs => {
             const log = rs.data || {}
             if (log.success) {
                 message.success(`「${record.name}」正常，状态码 ${log.statusCode}，耗时 ${log.latencyMs}ms`)
@@ -207,7 +207,7 @@ export default class extends React.Component {
                         {label: '新增', perm: 'site-monitor:save', type: 'primary', icon: <PlusOutlined/>, onClick: this.handleAdd},
                     ]}/>
                 )}
-                request={(params) => HttpClient.get('admin/site-monitor/page', params)}
+                request={(params) => HttpClient.get('site-monitor/page', params)}
                 columns={this.columns}
             />
 
@@ -296,7 +296,7 @@ function LogList({record}) {
 
     return <ProTable
         search={false}
-        request={(params) => HttpClient.get('admin/site-monitor/logs', {monitorId: record.id, ...params})}
+        request={(params) => HttpClient.get('site-monitor/logs', {monitorId: record.id, ...params})}
         columns={columns}
         pagination={{showSizeChanger: false}}
         scroll={{y: 560}}

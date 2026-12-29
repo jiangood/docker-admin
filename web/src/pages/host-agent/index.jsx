@@ -26,7 +26,7 @@ export default class extends React.Component {
     }
 
     loadHostOptions = () => {
-        HttpClient.get('admin/host/options', null, {toastError: false})
+        HttpClient.get('host/options', null, {toastError: false})
             .then(rs => this.setState({hostOptions: rs.data || []}))
             .catch(() => {
             })
@@ -112,7 +112,7 @@ export default class extends React.Component {
     }
 
     onFinish = values => {
-        HttpClient.post('admin/host-agent-config/save', values).then(rs => {
+        HttpClient.post('host-agent-config/save', values).then(rs => {
             message.success(rs.message || '保存成功')
             this.setState({formOpen: false})
             this.tableRef.current.reload()
@@ -120,7 +120,7 @@ export default class extends React.Component {
     }
 
     handleDelete = record => {
-        HttpClient.postForm('admin/host-agent-config/delete', {id: record.id}).then(rs => {
+        HttpClient.postForm('host-agent-config/delete', {id: record.id}).then(rs => {
             message.success(rs.message || '删除成功')
             this.tableRef.current.reload()
         })
@@ -147,7 +147,7 @@ export default class extends React.Component {
                         },
                     ]}/>
                 )}
-                request={(params) => HttpClient.get('admin/host-agent-config/page', params)}
+                request={(params) => HttpClient.get('host-agent-config/page', params)}
                 columns={this.columns}
             />
 

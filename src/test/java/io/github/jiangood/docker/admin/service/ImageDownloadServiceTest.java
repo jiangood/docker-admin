@@ -8,8 +8,6 @@ import io.github.jiangood.docker.admin.dto.ImageDownloadRequest;
 import io.github.jiangood.docker.admin.entity.Host;
 import io.github.jiangood.docker.admin.entity.ImageDownloadRecord;
 import io.github.jiangood.docker.sdk.engine.DockerClientManager;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
-import io.github.jiangood.openadmin.modules.task.service.SysTaskLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -60,7 +58,7 @@ class ImageDownloadServiceTest {
     HostService hostService;
 
     @Mock
-    SysTaskLogService taskLogService;
+    TaskUserService taskUserService;
 
     @Mock
     TaskLogRegistry taskLogRegistry;
@@ -92,7 +90,7 @@ class ImageDownloadServiceTest {
         request.setHostId("host-1");
 
         when(hostService.findById("host-1")).thenReturn(Optional.of(host));
-        when(taskLogService.currentTriggerUser()).thenReturn("alice");
+        when(taskUserService.currentTriggerUser()).thenReturn("alice");
         when(recordRepository.saveAndFlush(any(ImageDownloadRecord.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -109,10 +107,9 @@ class ImageDownloadServiceTest {
         assertEquals(ImageDownloadRecord.RUNNING, saved.getStatus());
         assertFalse(saved.getReady());
 
-        when(taskRunner.submit(any(), any(), any(), any(), any())).thenReturn(logId);
+        when(taskRunner.submit(any(), any(), any())).thenReturn(logId);
         service.download(logId, request);
-        verify(taskRunner).submit(eq(logId), eq("image-download"), eq("下载镜像 nginx:1.27"),
-                eq("image-download:download"), any());
+        verify(taskRunner).submit(eq(logId), eq("image-download"), any());
     }
 
     @Test
@@ -125,7 +122,7 @@ class ImageDownloadServiceTest {
         archive(failed);
         archive(running);
 
-        when(taskLogService.currentTriggerUser()).thenReturn("bob");
+        when(taskUserService.currentTriggerUser()).thenReturn("bob");
         when(recordRepository.findByLogIdForUpdate(success.getLogId())).thenReturn(Optional.of(success));
         when(recordRepository.findByLogIdForUpdate(failed.getLogId())).thenReturn(Optional.of(failed));
         when(recordRepository.findByLogIdForUpdate(running.getLogId())).thenReturn(Optional.of(running));
@@ -151,7 +148,7 @@ class ImageDownloadServiceTest {
     void batchCleanSkipsArchiveBeingDownloaded() throws Exception {
         ImageDownloadRecord record = record("image-download-downloading", ImageDownloadRecord.SUCCESS);
         archive(record);
-        when(taskLogService.currentTriggerUser()).thenReturn("bob");
+        when(taskUserService.currentTriggerUser()).thenReturn("bob");
         when(recordRepository.findByLogIdForUpdate(record.getLogId())).thenReturn(Optional.of(record));
         activeDownloads().put(record.getLogId(), new AtomicInteger(1));
 
@@ -225,7 +222,7 @@ class ImageDownloadServiceTest {
         Path link = service.localTarDir("image-download-symlink-dir").toPath();
         Files.createSymbolicLink(link, outside);
         ImageDownloadRecord record = record("image-download-symlink-dir", ImageDownloadRecord.SUCCESS);
-        when(taskLogService.currentTriggerUser()).thenReturn("bob");
+        when(taskUserService.currentTriggerUser()).thenReturn("bob");
         when(recordRepository.findByLogIdForUpdate(record.getLogId())).thenReturn(Optional.of(record));
 
         ImageDownloadCleanResult result = service.clean(List.of(record.getLogId()));

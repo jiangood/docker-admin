@@ -137,7 +137,7 @@ export default class extends React.Component {
      * 帧发不出去，HTTP 按「用户 + 主机 + 标签页令牌」定位，两种状态下都能关掉。
      */
     endSession = () => {
-        return HttpClient.post('admin/host/cli/close', null,
+        return HttpClient.post('host/cli/close', null,
             {hostId: this.props.hostId, session: this.currentToken()})
             .then(rs => {
                 if (this.terminal.current) {

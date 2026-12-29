@@ -54,7 +54,7 @@ export default class ImagePicker extends React.Component {
                       destroyOnHidden>
             <ProTable
                 actionRef={this.tableRef}
-                request={params => HttpClient.get('admin/image/page', params)}
+                request={params => HttpClient.get('image/page', params)}
                 columns={this.columns}
                 searchFormRender={() => (
                     <Form.Item label='关键字' name='searchText'>

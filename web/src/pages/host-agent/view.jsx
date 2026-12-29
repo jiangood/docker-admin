@@ -35,7 +35,7 @@ export default class extends React.Component {
 
     load = id => {
         this.setState({loading: true, error: null})
-        HttpClient.get('admin/host-agent-config/info', {id}, {toastError: false})
+        HttpClient.get('host-agent-config/info', {id}, {toastError: false})
             .then(rs => {
                 const config = rs.data
                 this.setState({config, loading: false})
@@ -50,7 +50,7 @@ export default class extends React.Component {
         if (!id) {
             return
         }
-        HttpClient.get('admin/host-agent-config/info', {id}, {toastError: false})
+        HttpClient.get('host-agent-config/info', {id}, {toastError: false})
             .then(rs => this.setState({config: rs.data}))
             .catch(() => {
             })
@@ -58,7 +58,7 @@ export default class extends React.Component {
 
     /** 主机名只用于卡片标题，失败不影响终端连接 */
     loadHost = hostId => {
-        HttpClient.get('admin/host/get', {id: hostId}, {toastError: false})
+        HttpClient.get('host/get', {id: hostId}, {toastError: false})
             .then(rs => this.setState({host: rs.data}))
             .catch(() => {
             })

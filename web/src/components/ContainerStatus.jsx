@@ -19,7 +19,7 @@ export default class extends React.Component {
     if (!appId) {
       return
     }
-    HttpClient.get("admin/app/container", {id: appId}).then(rs => {
+    HttpClient.get("app/container", {id: appId}).then(rs => {
       const container = rs.data || {}
       this.setState({
         state: container.state,

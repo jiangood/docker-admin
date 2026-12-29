@@ -39,7 +39,7 @@ export default class HostImageImportModal extends React.Component {
         const form = new FormData()
         form.append('file', file)
         this.setState({loading: true, error: null, imported: null})
-        HttpClient.post('admin/host/loadImage', form, {id: this.props.hostId}, {
+        HttpClient.post('host/loadImage', form, {id: this.props.hostId}, {
             autoShowErrorMessage: false,
         }).then(rs => {
             this.setState({loading: false, imported: rs.data || []})

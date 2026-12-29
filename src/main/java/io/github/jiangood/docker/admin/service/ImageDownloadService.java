@@ -16,8 +16,6 @@ import io.github.jiangood.docker.sdk.engine.DefaultCallback;
 import io.github.jiangood.docker.sdk.engine.DockerClientManager;
 import io.github.jiangood.openadmin.framework.data.specification.Spec;
 import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
-import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
-import io.github.jiangood.openadmin.modules.task.service.SysTaskLogService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.IOUtils;
@@ -83,7 +81,7 @@ public class ImageDownloadService {
     private static final int MAX_ERROR_LENGTH = 1000;
 
     @Resource
-    SysTaskLogService taskLogService;
+    TaskUserService taskUserService;
 
     @Resource
     TaskRunner taskRunner;
@@ -164,7 +162,7 @@ public class ImageDownloadService {
     public String start(ImageDownloadRequest request) {
         Host host = validate(request);
         String image = StrUtil.trim(request.getImage());
-        String triggerUser = taskLogService.currentTriggerUser();
+        String triggerUser = taskUserService.currentTriggerUser();
         String logId = "image-download-" + RandomUtil.randomString(16);
 
         ImageDownloadRecord record = new ImageDownloadRecord();
@@ -185,10 +183,8 @@ public class ImageDownloadService {
      * 提交到统一长任务执行器（有界线程池 + 任务记录/租约），日志与终态由执行器统一收尾。
      */
     public void download(String logId, ImageDownloadRequest p) {
-        String image = StrUtil.sub(StrUtil.trim(p.getImage()), 0, 120);
         try {
-            taskRunner.submit(logId, SysTaskLog.TYPE_IMAGE_DOWNLOAD,
-                    "下载镜像 " + image, "image-download:download", () -> {
+            taskRunner.submit(logId, TaskTypes.IMAGE_DOWNLOAD, () -> {
                         TarResult result = null;
                         try {
                             result = saveToHost(logId, p.getHostId(), p.getImage(), true, null);
@@ -376,7 +372,7 @@ public class ImageDownloadService {
         recordRepository.saveAndFlush(record);
     }
 
-    /** 任务失败收尾：保留记录与错误原因，供表格和任务中心追溯。 */
+    /** 任务失败收尾：保留记录与错误原因，供表格追溯。 */
     void fail(String logId, String error) {
         recordRepository.findByLogId(logId).ifPresent(record -> {
             record.setStatus(ImageDownloadRecord.FAILED);
@@ -453,7 +449,7 @@ public class ImageDownloadService {
         Assert.notEmpty(logIds, "请选择要清理的记录");
         Assert.isTrue(logIds.size() <= MAX_CLEAN_BATCH, "单次最多清理 200 条记录");
         ImageDownloadCleanResult result = new ImageDownloadCleanResult();
-        String cleanedBy = taskLogService.currentTriggerUser();
+        String cleanedBy = taskUserService.currentTriggerUser();
         LocalDateTime now = LocalDateTime.now();
         TransactionTemplate transactions = new TransactionTemplate(transactionManager);
 

@@ -4,7 +4,6 @@ import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import io.github.jiangood.docker.admin.dto.HostImageExportTaskView;
 import io.github.jiangood.docker.admin.entity.Host;
-import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
 import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -149,9 +148,8 @@ public class HostImageExportService {
      */
     public void export(String logId, String hostId, String image) {
         Task task = tasksByLogId.get(logId);
-        String title = "导出主机镜像 " + (task == null ? image : task.hostName + " · " + task.image);
         try {
-            taskRunner.submit(logId, SysTaskLog.TYPE_HOST_IMAGE_EXPORT, title, "host:image", () -> {
+            taskRunner.submit(logId, TaskTypes.HOST_IMAGE_EXPORT, () -> {
                 try {
                     synchronized (exportLock) {
                         synchronized (downloadGate) {

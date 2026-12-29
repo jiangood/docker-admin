@@ -140,7 +140,7 @@ export default class extends React.Component {
         }
         this.requesting = true
         this.setState({loading: true})
-        HttpClient.get('admin/container/stats', {hostId, containerId}, {toastError: false})
+        HttpClient.get('container/stats', {hostId, containerId}, {toastError: false})
             .then(rs => {
                 if (!this.alive) {
                     return

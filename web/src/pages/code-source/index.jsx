@@ -102,7 +102,7 @@ export default class extends React.Component {
     isConfigured = authType => !!this.state.formValues[MASKED_FIELD[authType]]
 
     onFinish = values => {
-        HttpClient.post('admin/code-source/save', values).then(rs => {
+        HttpClient.post('code-source/save', values).then(rs => {
             message.success(rs.message || '保存成功')
             this.setState({formOpen: false})
             this.tableRef.current.reload()
@@ -110,7 +110,7 @@ export default class extends React.Component {
     }
 
     handleDelete = record => {
-        HttpClient.postForm('admin/code-source/delete', {id: record.id}).then(rs => {
+        HttpClient.postForm('code-source/delete', {id: record.id}).then(rs => {
             message.success(rs.message || '删除成功')
             this.tableRef.current.reload()
         })
@@ -181,7 +181,7 @@ export default class extends React.Component {
                         {label: '新增', perm: 'code-source:save', type: 'primary', icon: <PlusOutlined/>, onClick: this.handleAdd},
                     ]}/>
                 )}
-                request={(params) => HttpClient.get('admin/code-source/page', params)}
+                request={(params) => HttpClient.get('code-source/page', params)}
                 columns={this.columns}
             />
 

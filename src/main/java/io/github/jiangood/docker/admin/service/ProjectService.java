@@ -28,8 +28,6 @@ import io.github.jiangood.docker.admin.entity.Registry;
 import io.github.jiangood.docker.admin.util.BuildContextUtils;
 import io.github.jiangood.docker.admin.util.ImageUrlUtils;
 import io.github.jiangood.docker.admin.util.VersionUtils;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
-import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
 import io.github.jiangood.docker.sdk.engine.DefaultCallback;
 import io.github.jiangood.docker.sdk.engine.DockerClientManager;
 import io.github.jiangood.openadmin.framework.data.BaseService;
@@ -530,14 +528,15 @@ public class ProjectService extends BaseService<Project> {
 
     /**
      * Webhook 入口：按 token 找到项目并触发分支构建。
-     * 项目未开启「分支推送自动构建」，或推送的分支不在配置的构建分支列表内时忽略。
+     * 项目显式关闭「分支推送自动构建」，或推送的分支不在配置的构建分支列表内时忽略
+     * （字段为空的老项目按默认开启处理）。
      */
     public void triggerBranchByToken(String token, String branch) {
         Assert.hasText(branch, "未从 Webhook 请求中解析到分支");
         Project project = projectRepository.findByWebhookToken(token);
         Assert.notNull(project, "无效的 webhook token");
-        if (!Boolean.TRUE.equals(project.getWebhookBranch())) {
-            log.info("项目 {} 未开启分支推送自动构建，忽略分支 {} 的推送", project.getName(), branch);
+        if (Boolean.FALSE.equals(project.getWebhookBranch())) {
+            log.info("项目 {} 已关闭分支推送自动构建，忽略分支 {} 的推送", project.getName(), branch);
             return;
         }
         List<String> branches = parseBranches(project.getWebhookBranches());
@@ -636,12 +635,10 @@ public class ProjectService extends BaseService<Project> {
         cancelProcessingBuilds(p.getProjectId(), null);
 
         BuildLog buildLog = createProcessingLog(p);
-        String title = buildLog.getProjectName() + " · 构建"
-                + (StrUtil.isNotBlank(buildLog.getBranch()) ? "（分支 " + buildLog.getBranch() + "）" : "");
 
         try {
-            // 通过统一长任务执行器调度：框架负责任务记录、运行登记、日志绑定与异常收尾
-            taskRunner.submit(buildLog.getId(), SysTaskLog.TYPE_BUILD, title, "project:view",
+            // 通过统一长任务执行器调度：负责任务租约、运行登记、日志绑定与异常收尾
+            taskRunner.submit(buildLog.getId(), TaskTypes.BUILD,
                     () -> buildImageWork(p, buildLog.getId()));
             return buildLog.getId();
         } catch (RuntimeException e) {

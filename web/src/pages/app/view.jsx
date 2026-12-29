@@ -11,6 +11,7 @@ import {
     Input,
     message,
     Modal,
+    Popover,
     Row,
     Space,
     Spin,
@@ -109,7 +110,7 @@ export default class extends React.Component {
 
 
     loadApp = () => {
-        return HttpClient.get('admin/app/get', {id: this.id}).then(rs => {
+        return HttpClient.get('app/get', {id: this.id}).then(rs => {
             this.setState({app: rs.data, loading: false});
         })
     }
@@ -120,7 +121,7 @@ export default class extends React.Component {
         if (!app.imageUrl) {
             return
         }
-        HttpClient.get('admin/image/getByUrl', {imageUrl: app.imageUrl}, {toastError: false})
+        HttpClient.get('image/getByUrl', {imageUrl: app.imageUrl}, {toastError: false})
             .then(rs => {
                 if (!rs.data?.id) {
                     // 应用只存 imageUrl，镜像列表里不一定有对应记录（外部镜像 / 未收录 / 已删除），
@@ -146,7 +147,7 @@ export default class extends React.Component {
         if (!silent) {
             this.setState({containerLoading: true})
         }
-        return HttpClient.get("admin/app/container", {id: this.id}).then(rs => {
+        return HttpClient.get("app/container", {id: this.id}).then(rs => {
             if (!this._mounted) {
                 return
             }
@@ -244,14 +245,29 @@ export default class extends React.Component {
         if (!ip || networkMode !== 'bridge') {
             return []
         }
-        return (config.ports || [])
-            .filter(p => p && p.publicPort != null
-                && String(p.protocol || 'tcp').toLowerCase() === 'tcp')
-            .map(p => 'http://' + ip + ':' + p.publicPort)
+        return (config.ports || []).flatMap(p => {
+            if (!p || p.publicPort == null || String(p.protocol || 'tcp').toLowerCase() !== 'tcp') {
+                return []
+            }
+            const m = String(p.publicPort).trim().match(/^(\d+)(?:\s*[-~～]\s*(\d+))?$/)
+            if (!m) {
+                return []
+            }
+            const start = parseInt(m[1], 10)
+            const end = m[2] !== undefined ? parseInt(m[2], 10) : start
+            if (isNaN(start) || isNaN(end) || end < start) {
+                return []
+            }
+            const urls = []
+            for (let port = start; port <= end; port++) {
+                urls.push('http://' + ip + ':' + port)
+            }
+            return urls
+        })
     }
 
     /** 打开容器详情页（应用维度），默认打开日志页签。
-     *  附带 hostId：文件 / 终端页签走主机维度接口（admin/container/*），缺少 hostId 会报「hostId 不能为空」。 */
+     *  附带 hostId：文件 / 终端页签走主机维度接口（api/container/*），缺少 hostId 会报「hostId 不能为空」。 */
     openContainer = () => {
         const hostId = this.state.app.host?.id
         PageUtils.open(`/container/view?appId=${encodeURIComponent(this.state.app.id)}`
@@ -260,7 +276,7 @@ export default class extends React.Component {
 
     openDeploy = () => {
         this.setState({deployLoading: true})
-        HttpClient.get('admin/app/versions', {id: this.state.app.id}).then(rs => {
+        HttpClient.get('app/versions', {id: this.state.app.id}).then(rs => {
             this.setState({
                 versionOptions: rs.data || [],
                 deployVisible: true
@@ -275,7 +291,7 @@ export default class extends React.Component {
             this.setState({deploySubmitting: true})
 
             const hide = message.loading('部署中…', 0)
-            HttpClient.get('admin/app/updateVersion', {
+            HttpClient.get('app/updateVersion', {
                 id: this.state.app.id,
                 version: values.version,
                 forcePull: values.forcePull
@@ -291,7 +307,7 @@ export default class extends React.Component {
     }
     start = () => {
         this.setState({starting: true})
-        HttpClient.post('admin/app/start/' + this.state.app.id).then(rs => {
+        HttpClient.post('app/start/' + this.state.app.id).then(rs => {
             message.success(rs.message || '启动成功')
             this.reload().catch(() => {
             })
@@ -302,7 +318,7 @@ export default class extends React.Component {
     }
     stop = () => {
         this.setState({stopping: true})
-        HttpClient.post('admin/app/stop/' + this.state.app.id).then(rs => {
+        HttpClient.post('app/stop/' + this.state.app.id).then(rs => {
             message.success(rs.message || '已停止')
             this.reload().catch(() => {
             })
@@ -315,7 +331,7 @@ export default class extends React.Component {
     handleDelete = () => {
         const id = this.state.app.id
         this.setState({deleting: true})
-        HttpClient.get("admin/app/delete", {id}).then(rs => {
+        HttpClient.get("app/delete", {id}).then(rs => {
             message.success(rs.message || '删除成功')
             history.push('/app')
         }).catch(() => {
@@ -327,7 +343,7 @@ export default class extends React.Component {
                 cancelText: '取消',
                 onOk: () => {
                     this.setState({deleting: true})
-                    return HttpClient.get("admin/app/delete", {id, force: true}).then(rs => {
+                    return HttpClient.get("app/delete", {id, force: true}).then(rs => {
                         message.success(rs.message || '删除成功')
                         history.push('/app')
                     }).catch(() => {
@@ -343,7 +359,7 @@ export default class extends React.Component {
         let appId = this.state.app.id;
         let {newName} = this.state;
         const hide = message.loading('指令发送中…')
-        HttpClient.post("admin/app/rename", {appId, newName}).then(rs => {
+        HttpClient.post("app/rename", {appId, newName}).then(rs => {
             message.success(rs.message || '名称已修改')
             this.setState({app: rs.data, showEditName: false})
         }).finally(hide)
@@ -386,10 +402,21 @@ export default class extends React.Component {
                     </Item>
 
                     <Item label='访问地址'>
-                        {accessUrls.length === 0 ? '-' : <Space orientation='vertical' size={0}>
-                            {accessUrls.map(url => (
+                        {accessUrls.length === 0 ? '-' : <Space orientation='vertical' size={2}>
+                            {accessUrls.slice(0, 1).map(url => (
                                 <a key={url} href={url} target='_blank' rel='noreferrer'>{url}</a>
                             ))}
+                            {accessUrls.length > 1 && (
+                                <Popover trigger='click' placement='bottomLeft' title={`全部访问地址（${accessUrls.length} 个）`}
+                                         content={<Space orientation='vertical' size={2}
+                                                         style={{maxHeight: 320, overflowY: 'auto'}}>
+                                             {accessUrls.map(url => (
+                                                 <a key={url} href={url} target='_blank' rel='noreferrer'>{url}</a>
+                                             ))}
+                                         </Space>}>
+                                    <Typography.Link>展开全部（共 {accessUrls.length} 个）</Typography.Link>
+                                </Popover>
+                            )}
                         </Space>}
                     </Item>
 
@@ -449,9 +476,9 @@ export default class extends React.Component {
                 children: container && container.id
                     ? <FillSpace>
                         {({height}) => <ContainerLogs key={'containerLog-' + tabTokens.containerLog}
-                                                      url={`/admin/ws/log/${app.id}`}
-                                                      downloadUrl={`/admin/app/containerLogDownload?id=${encodeURIComponent(app.id)}`}
-                                                      logsUrl={`/admin/app/containerLogs?id=${encodeURIComponent(app.id)}`}
+                                                      url={`/api/ws/log/${app.id}`}
+                                                      downloadUrl={`/api/app/containerLogDownload?id=${encodeURIComponent(app.id)}`}
+                                                      logsUrl={`/api/app/containerLogs?id=${encodeURIComponent(app.id)}`}
                                                       height={height}/>}
                     </FillSpace>
                     : <Alert type='info' showIcon title='容器未部署'/>

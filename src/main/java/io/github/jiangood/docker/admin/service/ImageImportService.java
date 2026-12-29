@@ -10,7 +10,6 @@ import com.github.dockerjava.api.model.PushResponseItem;
 import io.github.jiangood.docker.admin.entity.ImageTag;
 import io.github.jiangood.docker.admin.entity.Registry;
 import io.github.jiangood.docker.admin.websocket.TaskLogHandshakeInterceptor;
-import io.github.jiangood.openadmin.modules.task.entity.SysTaskLog;
 import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
 import io.github.jiangood.docker.sdk.engine.DefaultCallback;
 import io.github.jiangood.docker.sdk.engine.DockerClientManager;
@@ -38,7 +37,7 @@ import java.util.regex.Pattern;
  * 「上传 tar → 本机 docker load → 打标 → push 注册中心」。
  * <p>
  * 载入与推送都在后台线程执行，进度写入 {@code /data/logs/{logId}.log}，
- * 前端通过 {@code /admin/ws/task-log/{logId}} 实时查看。
+ * 前端通过 {@code /api/ws/task-log/{logId}} 实时查看。
  * <p>
  * 载入统一使用平台所在主机的 docker（compose 部署已挂载 docker.sock），不支持指定远程主机。
  * <p>
@@ -103,9 +102,8 @@ public class ImageImportService {
      * 后台导入。交给统一长任务执行器运行，异常写入任务日志并把任务记录标记为失败。
      */
     public void importTar(String logId, File tar, String registryId, String imageName, String tag) {
-        String title = "导入镜像归档 " + StrUtil.sub(tar.getName(), 0, 120);
         try {
-            taskRunner.submit(logId, SysTaskLog.TYPE_IMAGE_IMPORT, title, "image:import", () -> {
+            taskRunner.submit(logId, TaskTypes.IMAGE_IMPORT, () -> {
                 DockerClient client = null;
                 boolean success = false;
                 String message = null;

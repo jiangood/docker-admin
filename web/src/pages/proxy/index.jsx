@@ -40,7 +40,7 @@ export default class extends React.Component {
 
     load = () => {
         this.setState({loading: true})
-        HttpClient.get('admin/proxy/list')
+        HttpClient.get('proxy/list')
             .then(rs => this.setState({rows: rs.data || [], loading: false}))
             .catch(() => this.setState({loading: false}))
     }
@@ -57,7 +57,7 @@ export default class extends React.Component {
 
     save = values => {
         const hide = message.loading('保存中…', 0)
-        HttpClient.post('admin/proxy/save', values)
+        HttpClient.post('proxy/save', values)
             .then(rs => {
                 message.success(rs.message || '保存成功')
                 this.setState({modalOpen: false})
@@ -66,7 +66,7 @@ export default class extends React.Component {
     }
 
     remove = id => {
-        HttpClient.postForm('admin/proxy/delete', {id})
+        HttpClient.postForm('proxy/delete', {id})
             .then(rs => {
                 message.success(rs.message || '删除成功')
                 this.load()
@@ -74,7 +74,7 @@ export default class extends React.Component {
     }
 
     move = (record, direction) => {
-        HttpClient.postForm('admin/proxy/move', {id: record.id, direction})
+        HttpClient.postForm('proxy/move', {id: record.id, direction})
             .then(rs => {
                 message.success(rs.message || '排序已更新')
                 this.load()
@@ -93,7 +93,7 @@ export default class extends React.Component {
     runTest = () => {
         const {testValues, testTarget} = this.state
         this.setState({testing: true, testResult: null})
-        HttpClient.post('admin/proxy/test', {...testValues, target: testTarget})
+        HttpClient.post('proxy/test', {...testValues, target: testTarget})
             .then(rs => this.setState({testResult: rs.data || null}))
             .catch(() => {
             })

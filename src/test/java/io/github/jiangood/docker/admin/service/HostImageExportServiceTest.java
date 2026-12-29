@@ -1,8 +1,6 @@
 package io.github.jiangood.docker.admin.service;
 
 import io.github.jiangood.docker.admin.entity.Host;
-import io.github.jiangood.openadmin.modules.task.registry.TaskLogRegistry;
-import io.github.jiangood.openadmin.modules.task.service.SysTaskLogService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,9 +28,6 @@ class HostImageExportServiceTest {
     Path tempDir;
 
     @Mock
-    SysTaskLogService taskLogService;
-
-    @Mock
     TaskLogRegistry taskLogRegistry;
 
     @Mock
@@ -46,8 +41,8 @@ class HostImageExportServiceTest {
 
     @org.junit.jupiter.api.BeforeEach
     void runTasksInline() {
-        when(taskRunner.submit(any(), any(), any(), any(), any())).thenAnswer(inv -> {
-            io.github.jiangood.openadmin.modules.task.service.SysTaskExecutor.TaskWork work = inv.getArgument(4);
+        when(taskRunner.submit(any(), any(), any())).thenAnswer(inv -> {
+            TaskRunner.TaskWork work = inv.getArgument(2);
             work.run();
             return inv.getArgument(0);
         });

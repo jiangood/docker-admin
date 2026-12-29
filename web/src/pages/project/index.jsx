@@ -34,9 +34,9 @@ export default class extends React.Component {
     componentDidMount() {
         // 无注册中心查看权限时静默跳过，避免报错；此时下拉只剩「系统默认」
         if (PermUtils.hasPermission('registry:view')) {
-            HttpClient.get('admin/registry/options').then(rs => this.setState({registryOptions: rs.data || []}))
+            HttpClient.get('registry/options').then(rs => this.setState({registryOptions: rs.data || []}))
             // info 返回的即「系统默认」：配置了默认就用默认，未配置但只有一条时回退到该条
-            HttpClient.get('admin/registry/info').then(rs => this.setState({defaultRegistryId: rs.data?.id || ''}))
+            HttpClient.get('registry/info').then(rs => this.setState({defaultRegistryId: rs.data?.id || ''}))
         }
     }
 
@@ -159,7 +159,7 @@ export default class extends React.Component {
             dockerfile: normalizeRelativePath(values.dockerfile) || 'Dockerfile',
             context: normalizeRelativePath(values.context),
         }
-        HttpClient.post('admin/project/save', data).then(rs => {
+        HttpClient.post('project/save', data).then(rs => {
             message.success(rs.message || '保存成功')
             this.setState({formOpen: false})
             this.tableRef.current.reload()
@@ -194,7 +194,7 @@ export default class extends React.Component {
 
 
     handleDelete = record => {
-        HttpClient.postForm('admin/project/delete', {id: record.id}).then(rs => {
+        HttpClient.postForm('project/delete', {id: record.id}).then(rs => {
             message.success(rs.message || '删除成功')
             this.tableRef.current.reload()
         })
@@ -214,7 +214,7 @@ export default class extends React.Component {
                         <FieldOrgTreeSelect placeholder='全部组织机构'/>
                     </Form.Item>
                 )}
-                request={(params) => HttpClient.get('admin/project/page', params)}
+                request={(params) => HttpClient.get('project/page', params)}
                 columns={this.columns}
             >
             </ProTable>

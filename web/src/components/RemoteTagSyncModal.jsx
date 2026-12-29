@@ -34,7 +34,7 @@ export default class RemoteTagSyncModal extends React.Component {
         const {image} = this.state
         const withMeta = this.formRef.current?.getFieldValue('withMeta') !== false
         this.setState({loading: true})
-        HttpClient.postForm('admin/image/remote/tags', {id: image.id, withMeta})
+        HttpClient.postForm('image/remote/tags', {id: image.id, withMeta})
             .then(rs => {
                 this.setState({result: rs.data})
                 this.props.onSuccess?.()

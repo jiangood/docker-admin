@@ -30,7 +30,7 @@ export default class CodeSourceProjectPicker extends React.Component {
     }
 
     loadCodeSources = () => {
-        HttpClient.get('admin/code-source/options').then(rs => {
+        HttpClient.get('code-source/options').then(rs => {
             const list = rs.data || []
             const preferred = list.find(o => o.data?.type === 'GITLAB') || list[0]
             this.setState({
@@ -91,7 +91,7 @@ export default class CodeSourceProjectPicker extends React.Component {
         if (!selectedId || selectedType !== 'GITLAB') {
             return Promise.resolve({data: {content: [], totalElements: 0, size: params.size || 20}})
         }
-        return HttpClient.get('admin/code-source/projects', {...params, codeSourceId: selectedId})
+        return HttpClient.get('code-source/projects', {...params, codeSourceId: selectedId})
     }
 
     render() {

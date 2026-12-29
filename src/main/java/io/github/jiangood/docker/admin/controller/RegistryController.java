@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
 
 @RestController
 @Slf4j
-@RequestMapping("admin/registry")
+@RequestMapping("api/registry")
 public class RegistryController {
     @Resource
     private RegistryService service;

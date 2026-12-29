@@ -57,6 +57,9 @@ export default class extends React.Component {
   renderCell = (c, p, i) => {
     // 列上声明了 width 时控件撑满单元格，否则保持控件自身默认宽度
     const controlStyle = c.width ? {width: '100%'} : undefined;
+    if (typeof c.render === 'function') {
+      return c.render(p, i, (key, value) => this.edit(key, value, i));
+    }
     if (c.readonly) {
       const v = p[c.dataIndex];
       return v === null || v === undefined || v === '' ? '-' : v;

@@ -26,7 +26,7 @@ import java.util.List;
  */
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("admin/host-agent-config")
+@RequestMapping("api/host-agent-config")
 public class HostAgentConfigController {
 
     private final HostAgentConfigService service;

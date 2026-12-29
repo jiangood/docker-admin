@@ -34,7 +34,7 @@ function statusOf(log) {
  * 每次部署一个独立日志文件（logId = 部署记录 id），不再把所有部署混在一起。
  * <p>
  * 进行中的部署走 WebSocket 实时 tail（与构建日志一致），任务结束后 WS 会补发
- * 剩余内容并断开，随后列表切换为框架 TaskLogViewer 的 raw HTTP 读取（/admin/sys/log/raw/task/{logId}）。
+ * 剩余内容并断开，随后列表切换为框架 TaskLogViewer 的 raw HTTP 读取（/api/sys/log/raw/task/{logId}）。
  * 部署记录由 @Async 任务在部署开始时才落库，因此列表需要轮询，直到最新记录从「部署中」变成终态。
  */
 export default class extends React.Component {
@@ -70,7 +70,7 @@ export default class extends React.Component {
      * 展开状态由 Collapse 自己维护（defaultActiveKey），轮询刷新列表不会覆盖用户的手动收起 / 展开。
      */
     loadLogs = () => {
-        return HttpClient.get('admin/app/deployLogs', {id: this.props.appId}).then(rs => {
+        return HttpClient.get('app/deployLogs', {id: this.props.appId}).then(rs => {
             if (!this._mounted) {
                 return
             }
@@ -104,7 +104,7 @@ export default class extends React.Component {
             return
         }
         const key = String(logId)
-        HttpClient.get('admin/app/deployLogs', {id: this.props.appId}).then(rs => {
+        HttpClient.get('app/deployLogs', {id: this.props.appId}).then(rs => {
             if (!this._mounted) {
                 return
             }
@@ -172,7 +172,7 @@ export default class extends React.Component {
         // 进行中：日志文件可能刚创建，走 WebSocket 实时 tail
         if (log.success == null && !this.state.watchStopped[key]) {
             return <LogView key={key + '-' + (this.state.watchAttempts[key] || 0)}
-                            url={'/admin/ws/task-log/' + key} websocket={true}
+                            url={'/api/ws/task-log/' + key} websocket={true}
                             onClose={() => this.handleLogClose(key)}/>
         }
         if (!log.logExists) {

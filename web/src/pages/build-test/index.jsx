@@ -52,8 +52,8 @@ export default class extends React.Component {
 
     componentDidMount() {
         this.refreshRunning()
-        HttpClient.get('admin/registry/options').then(rs => this.setState({registryOptions: rs.data || []}))
-        HttpClient.get('admin/host/options').then(rs => this.setState({hostOptions: rs.data || []}))
+        HttpClient.get('registry/options').then(rs => this.setState({registryOptions: rs.data || []}))
+        HttpClient.get('host/options').then(rs => this.setState({hostOptions: rs.data || []}))
     }
 
     componentWillUnmount() {
@@ -67,7 +67,7 @@ export default class extends React.Component {
         if (!PermUtils.hasPermission('build-test:build')) {
             return
         }
-        HttpClient.get('admin/build-test/running').then(rs => {
+        HttpClient.get('build-test/running').then(rs => {
             const runningLogId = rs.data || null
             this.setState(state => ({
                 runningLogId,
@@ -100,7 +100,7 @@ export default class extends React.Component {
 
     onFinish = values => {
         this.setState({submitting: true})
-        HttpClient.post('admin/build-test/build', {
+        HttpClient.post('build-test/build', {
             ...values,
             context: normalizeRelativePath(values.context),
         }).then(rs => {
@@ -126,7 +126,7 @@ export default class extends React.Component {
             cancelText: '继续构建',
             onOk: () => {
                 this.setState({cancelling: true})
-                return HttpClient.post('admin/build-test/cancel', null, {logId: runningLogId})
+                return HttpClient.post('build-test/cancel', null, {logId: runningLogId})
                     .then(rs => {
                         message.success(rs.message || '已请求取消构建')
                         this.refreshRunning()
@@ -148,7 +148,7 @@ export default class extends React.Component {
             return
         }
         this.setState({reading: true})
-        HttpClient.get('admin/build-test/read-dockerfile', {
+        HttpClient.get('build-test/read-dockerfile', {
             gitUrl,
             context: normalizeRelativePath(form?.getFieldValue('context')),
         }).then(rs => {
@@ -180,7 +180,7 @@ export default class extends React.Component {
         const values = this.formRef.current.getFieldsValue()
         const writeValues = this.writeFormRef.current?.getFieldsValue()
         this.setState({writing: true})
-        HttpClient.post('admin/build-test/write-dockerfile', {
+        HttpClient.post('build-test/write-dockerfile', {
             gitUrl: values.gitUrl,
             dockerfileText: values.dockerfileText,
             commitMessage: writeValues?.commitMessage,
@@ -304,7 +304,7 @@ export default class extends React.Component {
                     ) : null}
                     onClose={() => this.setState({logVisible: false})}>
                 {logVisible && logId
-                    ? <LogView key={logId} url={'/admin/ws/task-log/' + logId} websocket={true}/>
+                    ? <LogView key={logId} url={'/api/ws/task-log/' + logId} websocket={true}/>
                     : null}
             </Drawer>
 
