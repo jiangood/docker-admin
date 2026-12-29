@@ -29,6 +29,7 @@ import io.github.jiangood.docker.admin.entity.Host;
 import io.github.jiangood.docker.admin.entity.ImageTag;
 import io.github.jiangood.docker.admin.entity.Project;
 import io.github.jiangood.docker.admin.util.ImageUrlUtils;
+import io.github.jiangood.docker.admin.util.PortMappingUtils;
 import io.github.jiangood.openadmin.modules.logviewer.util.TaskLog;
 import io.github.jiangood.docker.sdk.engine.DefaultCallback;
 import io.github.jiangood.docker.sdk.engine.DockerClientManager;
@@ -147,6 +148,7 @@ public class AppService extends BaseService<App> {
         if (input.getSysOrg() == null || StrUtil.isBlank(input.getSysOrg().getId())) {
             input.setSysOrg(null);
         }
+        normalizeConfig(input.getConfig());
         if (StrUtil.isBlank(input.getId())) {
             return create(input);
         }
@@ -469,7 +471,7 @@ public class AppService extends BaseService<App> {
         return new ArrayList<>(ports.values());
     }
 
-    private static void portBinding(Map<String, App.PortBinding> ports, ExposedPort ep, Integer publicPort) {
+    private static void portBinding(Map<String, App.PortBinding> ports, ExposedPort ep, String publicPort) {
         if (ep == null) {
             return;
         }
@@ -477,7 +479,7 @@ public class AppService extends BaseService<App> {
         String key = ep.getPort() + "/" + protocol;
         App.PortBinding binding = ports.computeIfAbsent(key, k -> {
             App.PortBinding item = new App.PortBinding();
-            item.setPrivatePort(ep.getPort());
+            item.setPrivatePort(String.valueOf(ep.getPort()));
             item.setProtocol(protocol);
             return item;
         });
@@ -486,12 +488,14 @@ public class AppService extends BaseService<App> {
         }
     }
 
-    private static Integer parsePort(String spec) {
+    private static String parsePort(String spec) {
         if (StrUtil.isBlank(spec)) {
             return null;
         }
+        String port = spec.trim();
         try {
-            return Integer.parseInt(spec.trim());
+            Integer.parseInt(port);
+            return port;
         } catch (NumberFormatException e) {
             return null;
         }
@@ -732,7 +736,7 @@ public class AppService extends BaseService<App> {
             App.AppConfig cfg = app.getConfig();
 
             // 端口 / 卷完全以应用配置为准：镜像声明只在新建应用时作为默认值，用户可以自由增删改
-            List<String> portSpecs = portsFromConfig(cfg);
+            List<PortMappingUtils.PortMapping> portMappings = PortMappingUtils.expand(cfg);
             List<String> volumePaths = volumesFromConfig(cfg);
 
             // 先把新容器的完整配置准备好（包含端口解析、目录探测），再碰旧容器；
@@ -751,17 +755,29 @@ public class AppService extends BaseService<App> {
                 // 仅桥接模式下使用端口映射
                 if (StrUtil.isBlank(cfg.getNetworkMode()) || cfg.getNetworkMode().equals("bridge")) {
                     Ports ports = new Ports();
+                    Map<String, ExposedPort> exposedBySpec = new LinkedHashMap<>();
+                    Map<String, List<Integer>> publicPortsBySpec = new LinkedHashMap<>();
 
-                    for (String spec : portSpecs) {
-                        ExposedPort e = ExposedPort.parse(spec);
-                        exposedPorts.add(e);
-
-                        App.PortBinding binding = findPortBinding(cfg, e);
-                        if (binding != null && binding.getPublicPort() != null) {
-                            ports.bind(e, Ports.Binding.bindPort(binding.getPublicPort()));
-                            hasPublishedPorts = true;
+                    for (PortMappingUtils.PortMapping mapping : portMappings) {
+                        String spec = mapping.privatePort() + "/"
+                                + StrUtil.blankToDefault(mapping.protocol(), "tcp");
+                        exposedBySpec.computeIfAbsent(spec, ExposedPort::parse);
+                        publicPortsBySpec.computeIfAbsent(spec, k -> new ArrayList<>());
+                        if (mapping.publicPort() != null) {
+                            publicPortsBySpec.get(spec).add(mapping.publicPort());
                         }
                     }
+                    for (Map.Entry<String, ExposedPort> entry : exposedBySpec.entrySet()) {
+                        ExposedPort e = entry.getValue();
+                        List<Integer> publicPorts = publicPortsBySpec.get(entry.getKey());
+                        if (publicPorts != null) {
+                            for (Integer publicPort : publicPorts) {
+                                ports.bind(e, Ports.Binding.bindPort(publicPort));
+                                hasPublishedPorts = true;
+                            }
+                        }
+                    }
+                    exposedPorts.addAll(exposedBySpec.values());
 
                     hostConfig.withPortBindings(ports);
                 }
@@ -1454,26 +1470,13 @@ public class AppService extends BaseService<App> {
         if (cfg.getPorts() == null) {
             cfg.setPorts(new ArrayList<>());
         }
+        PortMappingUtils.validate(cfg);
         if (cfg.getBinds() == null) {
             cfg.setBinds(new ArrayList<>());
         }
         if (cfg.getEnvs() == null) {
             cfg.setEnvs(new ArrayList<>());
         }
-    }
-
-    /**
-     * 从应用配置中取出要暴露的端口（去重，格式 80/tcp）。
-     */
-    private static List<String> portsFromConfig(App.AppConfig cfg) {
-        if (cfg == null || cfg.getPorts() == null) {
-            return List.of();
-        }
-        return cfg.getPorts().stream()
-                .filter(p -> p != null && p.getPrivatePort() != null)
-                .map(p -> portKey(p.getPrivatePort(), p.getProtocol()))
-                .distinct()
-                .toList();
     }
 
     /**
@@ -1490,16 +1493,6 @@ public class AppService extends BaseService<App> {
                 .toList();
     }
 
-    private App.PortBinding findPortBinding(App.AppConfig cfg, ExposedPort exposedPort) {
-        if (cfg == null || cfg.getPorts() == null) {
-            return null;
-        }
-        String key = portKey(exposedPort.getPort(), exposedPort.getProtocol().toString());
-        return cfg.getPorts().stream()
-                .filter(p -> p.getPrivatePort() != null && portKey(p.getPrivatePort(), p.getProtocol()).equals(key))
-                .findFirst().orElse(null);
-    }
-
     private App.BindConfig findBindConfig(App.AppConfig cfg, String privateVolume) {
         if (cfg == null || cfg.getBinds() == null) {
             return null;
@@ -1509,11 +1502,6 @@ public class AppService extends BaseService<App> {
                 .filter(b -> StrUtil.isNotBlank(b.getPrivateVolume())
                         && normalizeVolumePath(b.getPrivateVolume()).equals(path))
                 .findFirst().orElse(null);
-    }
-
-    private static String portKey(Integer port, String protocol) {
-        String p = StrUtil.isBlank(protocol) ? "tcp" : protocol.toLowerCase();
-        return port + "/" + p;
     }
 
     private static String normalizeVolumePath(String path) {

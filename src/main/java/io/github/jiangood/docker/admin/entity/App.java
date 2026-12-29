@@ -181,8 +181,10 @@ public class App extends BaseEntity {
     @JsonIgnoreProperties(ignoreUnknown = true)
     @Data
     public static class PortBinding {
-        Integer publicPort;
-        Integer privatePort;
+        /** 主机端口，支持单端口 "8080" 或范围 "8000-8010" */
+        String publicPort;
+        /** 容器端口，支持单端口 "80" 或范围 "8000-8010" */
+        String privatePort;
         String protocol;
 
     }

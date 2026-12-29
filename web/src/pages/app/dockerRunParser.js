@@ -167,6 +167,17 @@ export function parseDockerRun(command) {
     const cmdParts = []
     let imageFound = false
 
+    const parsePortRange = (spec) => {
+        if (spec === undefined || spec === null || spec === '') return null
+        const m = String(spec).trim().match(/^(\d+)(?:-(\d+))?$/)
+        if (!m) return null
+        const start = parseInt(m[1], 10)
+        const end = m[2] !== undefined ? parseInt(m[2], 10) : start
+        if (isNaN(start) || isNaN(end)) return null
+        if (start < 1 || start > 65535 || end < 1 || end > 65535 || end < start) return null
+        return {start, end}
+    }
+
     const parsePort = (spec) => {
         let proto = 'TCP'
         let s = spec
@@ -176,23 +187,37 @@ export function parseDockerRun(command) {
             s = s.slice(0, slash)
         }
         const parts = s.split(':')
-        let publicPort = null
-        let privatePort = null
+        let publicSpec = null
+        let privateSpec = null
         if (parts.length === 1) {
-            privatePort = toInt(parts[0])
+            privateSpec = parts[0]
         } else if (parts.length === 2) {
-            publicPort = toInt(parts[0])
-            privatePort = toInt(parts[1])
+            publicSpec = parts[0]
+            privateSpec = parts[1]
         } else {
             // ip:host:container
-            publicPort = toInt(parts[parts.length - 2])
-            privatePort = toInt(parts[parts.length - 1])
+            publicSpec = parts[parts.length - 2]
+            privateSpec = parts[parts.length - 1]
         }
-        if (privatePort == null) {
+        const priv = parsePortRange(privateSpec)
+        if (!priv) {
             warnings.push(`无法解析端口映射：${spec}`)
             return
         }
-        config.ports.push({publicPort, privatePort, protocol: proto})
+        let pub = null
+        if (publicSpec !== null && publicSpec !== '') {
+            pub = parsePortRange(publicSpec)
+            if (!pub) {
+                warnings.push(`无法解析主机端口范围：${spec}`)
+                return
+            }
+        }
+        const formatRange = r => (r.end !== r.start ? `${r.start}-${r.end}` : String(r.start))
+        config.ports.push({
+            publicPort: pub ? formatRange(pub) : null,
+            privatePort: formatRange(priv),
+            protocol: proto,
+        })
     }
 
     const parseVolume = (spec) => {

@@ -245,10 +245,25 @@ export default class extends React.Component {
         if (!ip || networkMode !== 'bridge') {
             return []
         }
-        return (config.ports || [])
-            .filter(p => p && p.publicPort != null
-                && String(p.protocol || 'tcp').toLowerCase() === 'tcp')
-            .map(p => 'http://' + ip + ':' + p.publicPort)
+        return (config.ports || []).flatMap(p => {
+            if (!p || p.publicPort == null || String(p.protocol || 'tcp').toLowerCase() !== 'tcp') {
+                return []
+            }
+            const m = String(p.publicPort).trim().match(/^(\d+)(?:\s*[-~～]\s*(\d+))?$/)
+            if (!m) {
+                return []
+            }
+            const start = parseInt(m[1], 10)
+            const end = m[2] !== undefined ? parseInt(m[2], 10) : start
+            if (isNaN(start) || isNaN(end) || end < start) {
+                return []
+            }
+            const urls = []
+            for (let port = start; port <= end; port++) {
+                urls.push('http://' + ip + ':' + port)
+            }
+            return urls
+        })
     }
 
     /** 打开容器详情页（应用维度），默认打开日志页签。
