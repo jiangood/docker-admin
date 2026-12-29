@@ -1,6 +1,6 @@
 import {
   Button, Card, Descriptions, Divider, Form, Input,
-  message, Modal, Popconfirm, Segmented, Select, Spin, Switch, Table, Tabs, Tag, Tooltip, Typography
+  message, Modal, Popconfirm, Segmented, Select, Space, Spin, Switch, Table, Tabs, Tag, Tooltip, Typography
 } from 'antd';
 import React from 'react';
 import {
